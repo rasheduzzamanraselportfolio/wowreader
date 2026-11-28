@@ -490,7 +490,7 @@ function prevStart(cur) { const first = cur[0] || cur[1]; return first - 1 >= 1 
 /* Space reserved for the floating toolbars + page numbers (keep in sync with .book-wrap padding in style.css) */
 function stageBox() {
   const m = window.innerWidth < 720;
-  const padX = m ? 32 : 128, padY = m ? 130 : 146;
+  const padX = m ? 32 : 128, padY = m ? 136 : 146;
   return { aw: Math.max(100, el.stage.clientWidth - padX), ah: Math.max(100, el.stage.clientHeight - padY) };
 }
 function layout() {
