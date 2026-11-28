@@ -30,7 +30,7 @@ const store = {
 
 /* ---------- settings ---------- */
 const settings = Object.assign({
-  apiKey: '', sound: true, flipMs: 700, brightness: 100, tone: 'original',
+  apiKey: '', sound: true, flipMs: 700, brightness: 100, tone: 'soft', autoHide: true, hideSec: 5,
   autoSec: 15, cover: true, theme: 'dark', ttsRate: 1, ttsPitch: 1, voiceURI: '', ttsGender: 'all', ttsLang: 'all',
   hlMode: 'both', hlColor: 'yellow', leather: true, leatherColor: 'brown'
 }, store.get('settings', {}));
@@ -42,7 +42,7 @@ const S = {
   aspect: 0.707, pw: 0, ph: 0, ratios: {},
   key: null, title: '', source: null, bytes: null,
   bookmarks: [], notes: {}, notePage: 1,
-  flipping: false, queued: 0, renderGen: 0,
+  flipping: false, queued: 0, renderGen: 0, autoSingle: false, tocFlat: null,
   textCache: new Map(), searchToken: 0, searchTerm: '',
   autoTimer: null, tts: false, ttsGen: 0, ttsT: null,
   lastTurn: Date.now(), lastFirst: 0, lastCount: 1, dwell: [], lastWheel: 0,
@@ -133,7 +133,8 @@ function cycleTheme() {
 function applyPageLook() {
   const root = document.documentElement.style;
   let f = '', paper = '#ffffff';
-  if (settings.tone === 'sepia') { f = 'sepia(.4) saturate(1.15) contrast(.96) '; paper = '#f4ecd8'; }
+  if (settings.tone === 'soft') { f = 'url(#folio-soft) '; paper = '#faf5e3'; } // ivory paper + charcoal ink
+  else if (settings.tone === 'sepia') { f = 'sepia(.4) saturate(1.15) contrast(.96) '; paper = '#f4ecd8'; }
   else if (settings.tone === 'night') { f = 'invert(.92) hue-rotate(180deg) contrast(.92) '; paper = '#161616'; }
   f += `brightness(${settings.brightness / 100})`;
   root.setProperty('--page-filter', f);
@@ -348,8 +349,11 @@ async function openPdf(bytes, meta) {
     if (meta.source.type === 'drive') setUrl('?drive=' + driveParam(meta.source));
 
     showScreen('reader');
+    uiState.hover = 0; uiState.drag = false;
+    showChrome();
     $('#zoomLabel').textContent = '100%';
-    applyMode(S.mode);
+    const auto = autoWants();
+    applyMode(auto || S.mode, !!auto);
     buildThumbs(); buildToc(); renderMarks(); renderNotesList();
     loader.hide();
     if (S.page > 1) toast(`Welcome back — resumed at page ${S.page}`);
@@ -370,7 +374,7 @@ function closeDoc() {
   thumbObs && thumbObs.disconnect(); scrollObs && scrollObs.disconnect();
   el.slotL.replaceChildren(); el.slotR.replaceChildren(); el.scrollView.replaceChildren();
   el.book.querySelectorAll('.leaf').forEach(l => l.remove());
-  el.thumbs.replaceChildren(); $('#toc').replaceChildren();
+  el.thumbs.replaceChildren(); $('#toc').replaceChildren(); S.tocFlat = null;
   S.searchTerm = ''; $('#searchInput').value = ''; $('#searchResults').replaceChildren(); $('#searchStatus').textContent = '';
   el.reader.classList.remove('panel-open');
 }
@@ -378,7 +382,8 @@ function closeDoc() {
 function goHome() {
   closeDoc();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
-  el.reader.classList.remove('focus', 'ui-visible');
+  el.reader.classList.remove('focus', 'chrome-off');
+  uiState.hover = 0; uiState.drag = false;
   $('#btnFocus').classList.remove('active');
   showScreen('landing');
   setUrl(baseUrl());
@@ -476,10 +481,15 @@ function nextStart(cur) { const last = cur[cur.length - 1] || cur[0]; return las
 function prevStart(cur) { const first = cur[0] || cur[1]; return first - 1 >= 1 ? first - 1 : null; }
 
 /* ---------- layout ---------- */
+/* Space reserved for the floating toolbars + page numbers (keep in sync with .book-wrap padding in style.css) */
+function stageBox() {
+  const m = window.innerWidth < 720;
+  const padX = m ? 32 : 128, padY = m ? 130 : 146;
+  return { aw: Math.max(100, el.stage.clientWidth - padX), ah: Math.max(100, el.stage.clientHeight - padY) };
+}
 function layout() {
   const st = el.stage;
-  const padX = window.innerWidth < 720 ? 32 : 128, padY = window.innerWidth < 720 ? 56 : 86;
-  const aw = Math.max(100, st.clientWidth - padX), ah = Math.max(100, st.clientHeight - padY);
+  const { aw, ah } = stageBox();
   const cols = S.mode === 'spread' ? 2 : 1;
   let h = Math.min(ah, aw / cols / S.aspect);
   let w = h * S.aspect;
@@ -673,8 +683,10 @@ function playFlipSound(soft) {
 /* =========================================================
    Modes
    ========================================================= */
-function applyMode(mode) {
-  S.mode = mode; store.set('mode', mode);
+/** auto = chosen by the app for a narrow screen (not remembered as the reader's own choice) */
+function applyMode(mode, auto) {
+  S.mode = mode; S.autoSingle = !!auto && mode === 'single';
+  if (!auto) { store.set('mode', mode); store.set('modeChosen', true); }
   $$('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   const scroll = mode === 'scroll';
   el.reader.classList.toggle('mode-scroll', scroll);
@@ -688,6 +700,15 @@ function applyMode(mode) {
     el.scrollView.replaceChildren();
     layout(); showCurrent();
   }
+}
+/** Two pages side by side get tiny on narrow screens → suggest single page until the reader picks a mode themselves */
+function autoWants() {
+  if (!S.pdf || store.get('modeChosen', false) || S.mode === 'scroll') return null;
+  const { aw, ah } = stageBox();
+  const narrow = aw / (2 * S.aspect) < ah * 0.62;
+  if (narrow && S.mode === 'spread') return 'single';
+  if (!narrow && S.autoSingle && S.mode === 'single') return 'spread';
+  return null;
 }
 function cycleMode() { const m = ['spread', 'single', 'scroll']; applyMode(m[(m.indexOf(S.mode) + 1) % 3]); }
 
@@ -737,7 +758,7 @@ async function renderScrollPage(node) {
 function scrollToPage(p, smooth) {
   const node = el.scrollView.children[p - 1];
   if (!node) return;
-  el.scrollView.scrollTo({ top: node.offsetTop - 20, behavior: smooth ? 'smooth' : 'auto' });
+  el.scrollView.scrollTo({ top: node.offsetTop - 56, behavior: smooth ? 'smooth' : 'auto' });
   S.page = p;
   afterPageChange();
   requestAnimationFrame(() => requestAnimationFrame(() => { S.suppressScroll = false; }));
@@ -895,7 +916,10 @@ async function buildToc() {
   if (!outline || !outline.length) { box.innerHTML = '<p class="empty-note">This PDF doesn’t include a table of contents.<br>Use the Pages tab or search instead.</p>'; return; }
   const mkBtn = it => {
     const b = document.createElement('button');
-    b.textContent = it.title || 'Untitled';
+    const t = document.createElement('span'), pg = document.createElement('span');
+    t.textContent = it.title || 'Untitled'; pg.className = 'toc-pg';
+    b.append(t, pg);
+    destToPage(it.dest).then(p => { if (p) pg.textContent = p; });
     b.onclick = async e => {
       e.preventDefault();
       const p = await destToPage(it.dest);
@@ -939,8 +963,18 @@ function renderMarks() {
   if (!S.bookmarks.length) { box.innerHTML = '<p class="empty-note">No bookmarks yet.<br>Press <kbd>B</kbd> to bookmark the current page.</p>'; return; }
   box.innerHTML = S.bookmarks.slice().sort((a, b) => a.page - b.page).map(b => {
     const note = S.notes[b.page] ? esc(S.notes[b.page].slice(0, 60)) : new Date(b.t).toLocaleString();
-    return `<div class="mark-item" data-p="${b.page}"><svg class="ic"><use href="#i-bookmark"/></svg><div><b>Page ${b.page}</b><small>${note}</small></div><button class="icon-btn sm" data-del="${b.page}" title="Remove"><svg class="ic"><use href="#i-x"/></svg></button></div>`;
+    return `<div class="mark-item" data-p="${b.page}"><svg class="ic"><use href="#i-bookmark"/></svg><div><b>Page ${b.page}</b><small${S.notes[b.page] ? '' : ' data-snip'}>${note}</small></div><button class="icon-btn sm" data-del="${b.page}" title="Remove"><svg class="ic"><use href="#i-x"/></svg></button></div>`;
   }).join('');
+  // show the first words of each bookmarked page so the list is meaningful
+  const key = S.key;
+  $$('#marks .mark-item').forEach(row => {
+    const sm = row.querySelector('small[data-snip]'); if (!sm) return;
+    pageText(+row.dataset.p).then(t => {
+      if (key !== S.key) return;
+      const snip = t.text.replace(/\s+/g, ' ').trim().slice(0, 70);
+      if (snip) sm.textContent = snip + (t.text.length > 70 ? '…' : '');
+    }).catch(() => { });
+  });
 }
 $('#marks').addEventListener('click', e => {
   const del = e.target.closest('[data-del]');
@@ -987,6 +1021,70 @@ $('#exportNotes').onclick = () => {
   const txt = `Notes — ${S.title}\nExported ${new Date().toLocaleString()}\n\n` + pages.map(p => `── Page ${p} ──\n${S.notes[p]}\n`).join('\n');
   downloadBlob(new Blob([txt], { type: 'text/plain' }), `${S.title} — notes.txt`);
 };
+
+/* =========================================================
+   Quick jump — page number, chapter title or bookmark (G)
+   ========================================================= */
+async function flatToc() {
+  if (S.tocFlat) return S.tocFlat;
+  const pdf = S.pdf;
+  return (S.tocFlat = (async () => {
+    let outline = null;
+    try { outline = await pdf.getOutline(); } catch { }
+    const out = [];
+    const walk = (items, depth) => (items || []).forEach(it => { out.push({ title: it.title || 'Untitled', depth, dest: it.dest, page: null }); walk(it.items, depth + 1); });
+    walk(outline, 0);
+    await Promise.all(out.map(async o => { o.page = await destToPage(o.dest); }));
+    return out.filter(o => o.page);
+  })());
+}
+let jumpItems = [], jumpSel = 0, jumpTok = 0;
+function openJump() {
+  if (!S.pdf) return;
+  openModal('jumpModal');
+  const inp = $('#jumpInput'); inp.value = '';
+  renderJump('');
+  setTimeout(() => inp.focus(), 30);
+}
+async function renderJump(q) {
+  const tok = ++jumpTok;
+  q = q.trim(); const ql = q.toLowerCase();
+  const sections = [];
+  const num = /^\d{1,6}$/.test(q) ? clamp(+q, 1, S.n) : 0;
+  if (num) sections.push({ h: '', items: [{ ic: 'i-file', t: `Go to page ${num}`, p: num === +q ? '' : `last page is ${S.n}`, page: num }] });
+  const marks = S.bookmarks.slice().sort((a, b) => a.page - b.page).filter(b => !ql || `bookmark page ${b.page}`.includes(ql));
+  if (marks.length) sections.push({ h: 'Bookmarks', items: marks.map(b => ({ ic: 'i-bookmark', t: `Page ${b.page}`, p: S.notes[b.page] ? 'has note' : '', page: b.page })) });
+  const toc = await flatToc();
+  if (tok !== jumpTok) return;
+  const hits = toc.filter(o => !ql || o.title.toLowerCase().includes(ql)).slice(0, 80);
+  if (hits.length) sections.push({ h: 'Contents', items: hits.map(o => ({ ic: 'i-list', t: o.title, p: 'p. ' + o.page, page: o.page, depth: o.depth })) });
+  if (q.length >= 2 && !num) sections.push({ h: '', items: [{ ic: 'i-search', t: `Search the book for “${q}”`, p: '', search: q }] });
+  jumpItems = sections.flatMap(x => x.items); jumpSel = 0;
+  const box = $('#jumpList');
+  if (!jumpItems.length) { box.innerHTML = `<div class="jump-empty">${S.n ? 'Type a page number (1–' + S.n + ') or part of a chapter title.' : ''}</div>`; return; }
+  let i = 0;
+  box.innerHTML = sections.map(sec => (sec.h ? `<div class="jump-sec">${sec.h}</div>` : '') + sec.items.map(it =>
+    `<button class="jump-item${i++ === 0 ? ' sel' : ''}" role="option" data-i="${i - 1}" style="padding-left:${12 + (it.depth || 0) * 14}px"><svg class="ic"><use href="#${it.ic}"/></svg><span class="jt">${esc(it.t)}</span><span class="jp">${esc(it.p)}</span></button>`).join('')).join('');
+}
+function jumpMove(d) {
+  if (!jumpItems.length) return;
+  jumpSel = (jumpSel + d + jumpItems.length) % jumpItems.length;
+  $$('#jumpList .jump-item').forEach((b, i) => b.classList.toggle('sel', i === jumpSel));
+  $$('#jumpList .jump-item')[jumpSel]?.scrollIntoView({ block: 'nearest' });
+}
+function jumpGo(i) {
+  const it = jumpItems[i]; if (!it) return;
+  closeModal('jumpModal');
+  if (it.search) { openPanel('search', true); $('#searchInput').value = it.search; runSearch(it.search); }
+  else goto(it.page);
+}
+$('#jumpInput').addEventListener('input', e => renderJump(e.target.value));
+$('#jumpInput').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); jumpMove(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); jumpMove(-1); }
+  else if (e.key === 'Enter') { e.preventDefault(); jumpGo(jumpSel); }
+});
+$('#jumpList').addEventListener('click', e => { const b = e.target.closest('.jump-item'); if (b) jumpGo(+b.dataset.i); });
 
 /* =========================================================
    Search (with on-page highlights)
@@ -1217,7 +1315,7 @@ function drawTTS() {
 const HL_MODES = ['off', 'word', 'sentence', 'both'];
 function setHlMode(m, say) {
   settings.hlMode = m; saveSettings();
-  $$('[data-hl]').forEach(b => b.classList.toggle('active', b.dataset.hl === m));
+  $$('[data-hl]').forEach(b => { b.classList.toggle('active', b.dataset.hl === m); b.setAttribute('aria-pressed', b.dataset.hl === m); });
   drawTTS(); if (say) toast('Reading highlight: ' + m);
 }
 
@@ -1319,19 +1417,65 @@ function toggleAuto() {
 }
 function stopAuto() { clearInterval(S.autoTimer); S.autoTimer = null; $('#btnAuto').classList.remove('active'); }
 
-let idleT;
-function pokeUI() {
-  el.reader.classList.add('ui-visible');
-  clearTimeout(idleT);
-  idleT = setTimeout(() => el.reader.classList.remove('ui-visible'), 2200);
+/* ---------- auto-hiding toolbars ----------
+   Toolbars, the floating read-aloud bar and the ✕ button fade out after `hideSec` seconds
+   without activity. Mouse movement, a tap on the page, or Tab brings them back. They stay
+   put while a panel / dialog / menu is open, while the pointer is over them, or while typing. */
+const uiState = { last: Date.now(), hover: 0, drag: false, x: -1, y: -1 };
+const chromeOff = () => el.reader.classList.contains('chrome-off');
+const hideDelay = () => (settings.hideSec || 5) * 1000;
+function chromePinned() {
+  const r = el.reader, focus = r.classList.contains('focus');
+  if (!S.pdf || !r.classList.contains('active')) return true;
+  if (!settings.autoHide && !focus) return true;
+  if (!focus && (r.classList.contains('sidebar-open') || r.classList.contains('panel-open'))) return true;
+  if (anyModalOpen() || !$('#moreMenu').hidden) return true;
+  if (uiState.hover > 0 || uiState.drag) return true;
+  const a = document.activeElement;
+  return !!(a && a.matches && a.matches('.topbar input, .bottombar input'));
 }
+function showChrome() { uiState.last = Date.now(); el.reader.classList.remove('chrome-off'); }
+function hideChrome() {
+  if (chromePinned()) return;
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('.topbar, .bottombar, .tts-bar, .close-btn')) a.blur();
+  el.reader.classList.add('chrome-off');
+}
+setInterval(() => {
+  if (!el.reader.classList.contains('active')) return;
+  if (chromePinned()) { uiState.last = Date.now(); return; }
+  if (!chromeOff() && Date.now() - uiState.last >= hideDelay()) hideChrome();
+}, 300);
+
+$$('.topbar, .bottombar, .tts-bar, .close-btn').forEach(n => {
+  n.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') uiState.hover++; });
+  n.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { uiState.hover = Math.max(0, uiState.hover - 1); uiState.last = Date.now(); } });
+});
+$('#bottombar').addEventListener('pointerdown', () => { uiState.drag = true; });
+['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, () => { if (uiState.drag) { uiState.drag = false; uiState.last = Date.now(); } }));
+document.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch' || !el.reader.classList.contains('active')) return;
+  if (Math.abs(e.clientX - uiState.x) + Math.abs(e.clientY - uiState.y) < 5) return; // ignore synthetic / jittery moves
+  uiState.x = e.clientX; uiState.y = e.clientY; showChrome();
+}, { passive: true });
+document.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && el.reader.classList.contains('active')) showChrome(); else uiState.last = Date.now(); }, { passive: true });
+
+// touch: a single tap on the page toggles the toolbars (double-tap still zooms)
+let tapT = 0;
+el.stage.addEventListener('click', e => {
+  if (e.pointerType === 'mouse' || !S.pdf) return;
+  if (e.target.closest('.nav-zone, .tts-bar, .note-badge')) return;
+  clearTimeout(tapT);
+  tapT = setTimeout(() => { if (chromeOff()) showChrome(); else hideChrome(); }, 260);
+});
+
 function toggleFocus() {
   const on = el.reader.classList.toggle('focus');
   $('#btnFocus').classList.toggle('active', on);
-  toast(on ? 'Focus mode — move the mouse to show controls' : 'Focus mode off');
-  if (on) pokeUI();
+  toast(on ? 'Focus mode — move the mouse to show the toolbars' : 'Focus mode off');
+  showChrome();
+  if (on) uiState.last = Date.now() - Math.max(0, hideDelay() - 1200); // hide in ~1 s
 }
-document.addEventListener('mousemove', () => { if (el.reader.classList.contains('focus')) pokeUI(); });
 
 function toggleFullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => toast('Fullscreen not available'));
@@ -1346,13 +1490,14 @@ function toggleSidebar(force) {
   const on = el.reader.classList.toggle('sidebar-open', force);
   store.set('sidebar', on);
   $('#btnSidebar').classList.toggle('active', on);
+  showChrome();
   if (on) setTimeout(kickThumbs, 320);
 }
 function openPanel(view, forceOpen) {
   const open = el.reader.classList.contains('panel-open');
   if (open && el.panel.dataset.view === view && !forceOpen) { closePanel(); return; }
   el.panel.dataset.view = view;
-  el.reader.classList.add('panel-open');
+  el.reader.classList.add('panel-open'); showChrome();
   $('#btnSearch').classList.toggle('active', view === 'search');
   $('#btnNotes').classList.toggle('active', view === 'notes');
   if (view === 'search') setTimeout(() => { $('#searchInput').focus(); $('#searchInput').select(); }, 60);
@@ -1394,6 +1539,8 @@ function menuAction(act) {
     if (!link) { toast('Local files can’t be shared by link'); return; }
     navigator.clipboard.writeText(link).then(() => toast('Link copied — opens at this page'), () => prompt('Copy this link:', link));
   }
+  if (act === 'jump') openJump();
+  if (act === 'notes') openPanel('notes', true);
   if (act === 'keys') openModal('keysModal');
   if (act === 'settings') openModal('settingsModal');
 }
@@ -1450,6 +1597,7 @@ function initSettingsUI() {
   $('#setApiKey').value = settings.apiKey;
   $('#setSound').checked = settings.sound;
   $('#setCover').checked = settings.cover;
+  $('#setHideOn').checked = settings.autoHide;
   const bindRange = (id, key, labelId, fmt, after) => {
     const r = $(id); r.value = settings[key]; updateRangeFill(r); $(labelId).textContent = fmt(settings[key]);
     r.addEventListener('input', () => {
@@ -1459,6 +1607,7 @@ function initSettingsUI() {
   };
   bindRange('#setBright', 'brightness', '#brightVal', v => v + '%', applyPageLook);
   bindRange('#setSpeed', 'flipMs', '#speedVal', v => v + ' ms', applyPageLook);
+  bindRange('#setHide', 'hideSec', '#hideVal', v => v + ' s', showChrome);
   bindRange('#setAuto', 'autoSec', '#autoVal', v => v + ' s', () => { if (S.autoTimer) { stopAuto(); toggleAuto(); } });
   bindRange('#setRate', 'ttsRate', '#rateVal', v => (+v).toFixed(1) + '×', restartTTSSoon);
   bindRange('#setPitch', 'ttsPitch', '#pitchVal', v => (+v).toFixed(1), restartTTSSoon);
@@ -1470,6 +1619,7 @@ function initSettingsUI() {
     };
   });
   $('#setApiKey').addEventListener('change', e => { settings.apiKey = e.target.value.trim(); saveSettings(); toast(settings.apiKey ? 'API key saved' : 'API key removed'); });
+  $('#setHideOn').addEventListener('change', e => { settings.autoHide = e.target.checked; saveSettings(); showChrome(); toast(settings.autoHide ? `Toolbars hide after ${settings.hideSec} s` : 'Toolbars always visible'); });
   $('#setSound').addEventListener('change', e => { settings.sound = e.target.checked; saveSettings(); if (settings.sound) playFlipSound(); });
   $('#setCover').addEventListener('change', e => { settings.cover = e.target.checked; saveSettings(); if (S.pdf && S.mode === 'spread') showCurrent(); });
   $('#clearAll').onclick = () => {
@@ -1526,7 +1676,8 @@ document.addEventListener('drop', e => {
 });
 
 // reader top bar
-$('#btnHome').onclick = goHome;
+$('#btnClose').onclick = goHome;
+$('#btnJump').onclick = openJump;
 $('#btnSidebar').onclick = () => toggleSidebar();
 $('#modeSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.dataset.mode !== S.mode) applyMode(b.dataset.mode); });
 $('#btnSearch').onclick = () => openPanel('search');
@@ -1594,13 +1745,18 @@ el.bookWrap.addEventListener('pointerup', e => {
   if (S.zoom > 1.01) return;
   if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) flip(dx < 0 ? 1 : -1);
 });
-el.bookWrap.addEventListener('dblclick', () => setZoom(S.zoom > 1.01 ? 1 : 1.6));
+el.bookWrap.addEventListener('dblclick', () => { clearTimeout(tapT); setZoom(S.zoom > 1.01 ? 1 : 1.6); });
 
-new ResizeObserver(debounce(() => { if (el.reader.classList.contains('active')) relayout(); }, 140)).observe(el.stage);
+new ResizeObserver(debounce(() => {
+  if (!el.reader.classList.contains('active')) return;
+  const auto = S.flipping ? null : autoWants();
+  if (auto) applyMode(auto, true); else relayout();
+}, 140)).observe(el.stage);
 
 // keyboard
 document.addEventListener('keydown', e => {
   const t = e.target, typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable;
+  if (e.key === 'Tab') showChrome();
   if (e.key === 'Escape') {
     if (closeTopModal()) return;
     if (!$('#moreMenu').hidden) { $('#moreMenu').hidden = true; return; }
@@ -1641,6 +1797,7 @@ document.addEventListener('keydown', e => {
     default:
       switch (k.toLowerCase()) {
         case 'f': toggleFullscreen(); break;
+        case 'g': e.preventDefault(); openJump(); break;
         case 'b': toggleBookmark(); break;
         case 'n': openPanel('notes'); break;
         case 't': toggleSidebar(); break;
