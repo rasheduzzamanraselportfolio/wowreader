@@ -35,7 +35,7 @@ const store = {
 
 /* ---------- settings ---------- */
 const settings = Object.assign({
-  apiKey: '', sound: true, flipMs: 700, brightness: 100, tone: 'soft', autoHide: true, hideSec: 5,
+  apiKey: '', sound: true, flipMs: 700, brightness: 100, tone: 'soft', autoHide: true, hideSec: 5, keepAwake: true,
   autoSec: 15, cover: true, theme: 'dark', ttsRate: 1, ttsPitch: 1, voiceURI: '', ttsGender: 'all', ttsLang: 'all',
   hlMode: 'both', hlColor: 'yellow', leather: true, leatherColor: 'brown'
 }, store.get('settings', {}));
@@ -354,7 +354,7 @@ async function openPdf(bytes, meta) {
     document.title = S.title + ' — Folio';
     if (meta.source.type === 'drive') setUrl('?drive=' + driveParam(meta.source));
 
-    showScreen('reader');
+    showScreen('reader'); updateWake();
     uiState.hover = 0; uiState.drag = false;
     showChrome();
     $('#zoomLabel').textContent = '100%';
@@ -391,7 +391,7 @@ function goHome() {
   el.reader.classList.remove('focus', 'chrome-off');
   uiState.hover = 0; uiState.drag = false;
   $('#btnFocus').classList.remove('active');
-  showScreen('landing');
+  showScreen('landing'); updateWake();
   setUrl(baseUrl());
   document.title = 'Folio — PDF Book Reader';
   renderRecent();
@@ -1423,6 +1423,23 @@ function toggleAuto() {
 }
 function stopAuto() { clearInterval(S.autoTimer); S.autoTimer = null; $('#btnAuto').classList.remove('active'); }
 
+/* ---------- keep the screen awake while reading (Screen Wake Lock API) ----------
+   Needs https:// or localhost. Where unsupported (older Safari) it silently does nothing. */
+let wakeLock = null, wakeBusy = false;
+async function updateWake() {
+  if (wakeBusy || !('wakeLock' in navigator)) return;
+  wakeBusy = true;
+  try {
+    const want = settings.keepAwake && S.pdf && el.reader.classList.contains('active') && document.visibilityState === 'visible';
+    if (want && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { wakeLock = null; /* denied (battery saver, etc.) */ }
+  wakeBusy = false;
+}
+document.addEventListener('visibilitychange', updateWake); // the lock is dropped when the tab is hidden → take it again
+
 /* ---------- auto-hiding toolbars ----------
    Toolbars, the floating read-aloud bar and the ✕ button fade out after `hideSec` seconds
    without activity. Mouse movement, a tap on the page, or Tab brings them back. They stay
@@ -1604,6 +1621,8 @@ function initSettingsUI() {
   $('#setSound').checked = settings.sound;
   $('#setCover').checked = settings.cover;
   $('#setHideOn').checked = settings.autoHide;
+  $('#setAwake').checked = settings.keepAwake;
+  $('#setAwake').addEventListener('change', e => { settings.keepAwake = e.target.checked; saveSettings(); updateWake(); toast(settings.keepAwake ? 'Screen stays awake while reading' : 'Screen may sleep normally'); });
   const bindRange = (id, key, labelId, fmt, after) => {
     const r = $(id); r.value = settings[key]; updateRangeFill(r); $(labelId).textContent = fmt(settings[key]);
     r.addEventListener('input', () => {
