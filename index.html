@@ -11,6 +11,17 @@
 </head>
 <body>
 
+<!-- ============ SOFT PAGE TONE (ivory paper + charcoal ink) ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="folio-soft" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+    <feComponentTransfer>
+      <feFuncR type="linear" slope=".84" intercept=".14"/>
+      <feFuncG type="linear" slope=".82" intercept=".14"/>
+      <feFuncB type="linear" slope=".76" intercept=".13"/>
+    </feComponentTransfer>
+  </filter>
+</svg>
+
 <!-- ============ ICON SPRITE ============ -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></symbol>
@@ -38,6 +49,7 @@
   <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
   <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
   <symbol id="i-print" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
@@ -94,9 +106,11 @@
 
 <!-- ============ READER ============ -->
 <section id="reader" class="screen">
+  <!-- Close book (top-left cross). Fades together with the toolbars. -->
+  <button class="close-btn" id="btnClose" aria-label="Close book and return to library" title="Close book"><svg class="ic"><use href="#i-x"/></svg></button>
+
   <header class="topbar" id="topbar">
     <div class="tb-left">
-      <button class="icon-btn" id="btnHome" data-tip="Library"><svg class="ic"><use href="#i-home"/></svg></button>
       <button class="icon-btn" id="btnSidebar" data-tip="Pages & contents (T)"><svg class="ic"><use href="#i-sidebar"/></svg></button>
       <div class="title-wrap">
         <div class="doc-title" id="docTitle">Untitled</div>
@@ -112,6 +126,7 @@
 
     <div class="tb-right">
       <button class="icon-btn" id="btnSearch" data-tip="Search (Ctrl+F)"><svg class="ic"><use href="#i-search"/></svg></button>
+      <button class="icon-btn" id="btnJump" data-tip="Go to page / chapter (G)"><svg class="ic"><use href="#i-list"/></svg></button>
       <button class="icon-btn" id="btnBookmark" data-tip="Bookmark (B)"><svg class="ic"><use href="#i-bookmark"/></svg></button>
       <button class="icon-btn" id="btnNotes" data-tip="Notes (N)"><svg class="ic"><use href="#i-note"/></svg></button>
       <span class="sep"></span>
@@ -123,6 +138,9 @@
       <div class="menu-wrap">
         <button class="icon-btn" id="btnMore" data-tip="More"><svg class="ic"><use href="#i-more"/></svg></button>
         <div class="menu" id="moreMenu" hidden>
+          <button class="mobile-only" data-act="jump"><svg class="ic"><use href="#i-list"/></svg>Go to page / chapter</button>
+          <button class="mobile-only" data-act="notes"><svg class="ic"><use href="#i-note"/></svg>Notes</button>
+          <hr class="mobile-only">
           <button data-act="download"><svg class="ic"><use href="#i-download"/></svg>Download PDF</button>
           <button data-act="print"><svg class="ic"><use href="#i-print"/></svg>Open original / Print</button>
           <button data-act="share"><svg class="ic"><use href="#i-share"/></svg>Copy share link</button>
@@ -229,6 +247,18 @@
   </footer>
 </section>
 
+<!-- ============ QUICK JUMP (page / chapter / bookmark) ============ -->
+<div class="overlay modal-ov jump-ov" id="jumpModal" hidden>
+  <div class="jump" role="dialog" aria-label="Go to page or chapter">
+    <div class="jump-input">
+      <svg class="ic"><use href="#i-list"/></svg>
+      <input id="jumpInput" type="text" placeholder="Page number, chapter title or bookmark…" autocomplete="off" spellcheck="false" aria-label="Go to">
+      <kbd>Esc</kbd>
+    </div>
+    <div class="jump-list" id="jumpList" role="listbox"></div>
+  </div>
+</div>
+
 <!-- ============ LOADER ============ -->
 <div class="overlay" id="loader" hidden>
   <div class="loader-card">
@@ -257,9 +287,14 @@
         </div>
       </div>
       <div class="set-group">
+        <h5>Toolbars</h5>
+        <div class="set-row"><label><b>Auto‑hide toolbars</b><small>Toolbars and the ✕ button fade out while you read. Move the mouse or tap the page to bring them back</small></label><label class="switch"><input type="checkbox" id="setHideOn"><span></span></label></div>
+        <div class="set-row"><label><b>Hide after</b><small id="hideVal">5 s</small></label><input type="range" id="setHide" min="2" max="15" step="1"></div>
+      </div>
+      <div class="set-group">
         <h5>Pages</h5>
         <div class="set-row"><label><b>Page tone</b><small>Tint pages for comfortable reading</small></label>
-          <div class="seg small" id="toneSeg"><button data-tone="original">Original</button><button data-tone="sepia">Sepia</button><button data-tone="night">Night</button></div></div>
+          <div class="seg small" id="toneSeg"><button data-tone="soft">Soft</button><button data-tone="original">Original</button><button data-tone="sepia">Sepia</button><button data-tone="night">Night</button></div></div>
         <div class="set-row"><label><b>Page brightness</b><small id="brightVal">100%</small></label><input type="range" id="setBright" min="50" max="120" step="5"></div>
         <div class="set-row"><label><b>Show first page as cover</b><small>In book view, page 1 stands alone like a real cover</small></label><label class="switch"><input type="checkbox" id="setCover"><span></span></label></div>
       </div>
@@ -310,6 +345,7 @@
       <div><kbd>Ctrl</kbd>+<kbd>Scroll</kbd><span>Zoom</span></div>
       <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd><span>Book / single / scroll view</span></div>
       <div><kbd>Ctrl+F</kbd> <kbd>/</kbd><span>Search</span></div>
+      <div><kbd>G</kbd><span>Go to page / chapter / bookmark</span></div>
       <div><kbd>B</kbd><span>Toggle bookmark</span></div>
       <div><kbd>N</kbd><span>Notes</span></div>
       <div><kbd>T</kbd><span>Pages & contents sidebar</span></div>
@@ -318,7 +354,8 @@
       <div><kbd>L</kbd><span>Toggle leather borders</span></div>
       <div><kbd>A</kbd><span>Auto page‑turn</span></div>
       <div><kbd>D</kbd><span>Cycle theme</span></div>
-      <div><kbd>Z</kbd><span>Focus mode</span></div>
+      <div><kbd>Z</kbd><span>Focus mode (toolbars hide fast, side panels close)</span></div>
+      <div><kbd>Tab</kbd><span>Show toolbars</span></div>
       <div><kbd>F</kbd><span>Fullscreen</span></div>
       <div><kbd>?</kbd><span>This help</span></div>
       <div><kbd>Esc</kbd><span>Close panels / dialogs</span></div>
