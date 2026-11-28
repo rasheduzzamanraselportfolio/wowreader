@@ -4,6 +4,11 @@
    ========================================================= */
 'use strict';
 
+/* Built-in Google API key (used when no key is saved in Settings).
+   NOTE: anything in client-side code is visible to visitors — restrict this key in Google Cloud Console
+   (HTTP referrers = your site only, API restrictions = Google Drive API only). */
+const DEFAULT_API_KEY = 'AIzaSyDbSKy3WdRbaMaNBkFXqjpFZd9CAgMWNzM';
+
 const PDFJS_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
 pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN + '/build/pdf.worker.min.js';
 
@@ -34,6 +39,7 @@ const settings = Object.assign({
   autoSec: 15, cover: true, theme: 'dark', ttsRate: 1, ttsPitch: 1, voiceURI: '', ttsGender: 'all', ttsLang: 'all',
   hlMode: 'both', hlColor: 'yellow', leather: true, leatherColor: 'brown'
 }, store.get('settings', {}));
+if (!settings.apiKey) settings.apiKey = DEFAULT_API_KEY;
 const saveSettings = () => store.set('settings', settings);
 
 /* ---------- state ---------- */
@@ -1745,7 +1751,12 @@ el.bookWrap.addEventListener('pointerup', e => {
   if (S.zoom > 1.01) return;
   if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) flip(dx < 0 ? 1 : -1);
 });
-el.bookWrap.addEventListener('dblclick', () => { clearTimeout(tapT); setZoom(S.zoom > 1.01 ? 1 : 1.6); });
+// double-click / double-tap anywhere on the page area brings the toolbars back (zoom: buttons, +/-, Ctrl+scroll)
+el.stage.addEventListener('dblclick', e => {
+  if (!S.pdf || e.target.closest('.tts-bar')) return;
+  clearTimeout(tapT); showChrome();
+  window.getSelection && window.getSelection().removeAllRanges();
+});
 
 new ResizeObserver(debounce(() => {
   if (!el.reader.classList.contains('active')) return;
