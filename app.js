@@ -4,6 +4,11 @@
    ========================================================= */
 'use strict';
 
+/* Built-in Google API key (used when no key is saved in Settings).
+   NOTE: anything in client-side code is visible to visitors — restrict this key in Google Cloud Console
+   (HTTP referrers = your site only, API restrictions = Google Drive API only). */
+const DEFAULT_API_KEY = 'AIzaSyDbSKy3WdRbaMaNBkFXqjpFZd9CAgMWNzM';
+
 const PDFJS_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174';
 pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_CDN + '/build/pdf.worker.min.js';
 
@@ -34,9 +39,8 @@ const settings = Object.assign({
   autoSec: 15, cover: true, theme: 'dark', ttsRate: 1, ttsPitch: 1, voiceURI: '', ttsGender: 'all', ttsLang: 'all',
   hlMode: 'both', hlColor: 'yellow', leather: true, leatherColor: 'brown'
 }, store.get('settings', {}));
-// the Google key comes from the server after login; never persist it in the browser
-const saveSettings = () => store.set('settings', { ...settings, apiKey: '' });
-settings.apiKey = '';
+if (!settings.apiKey) settings.apiKey = DEFAULT_API_KEY;
+const saveSettings = () => store.set('settings', settings);
 
 /* ---------- state ---------- */
 const S = {
@@ -382,9 +386,6 @@ function closeDoc() {
 }
 
 function goHome() {
-  // opened from the bookshop's book list? go back there
-  let back = ''; try { back = sessionStorage.getItem('ammazan_back') || ''; } catch { }
-  if (back) { location.href = back; return; }
   closeDoc();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
   el.reader.classList.remove('focus', 'chrome-off');
@@ -494,27 +495,15 @@ function stageBox() {
 }
 function layout() {
   const st = el.stage;
+  const { aw, ah } = stageBox();
   const cols = S.mode === 'spread' ? 2 : 1;
-  // Full-screen book: two-page view with the leather cover stretched edge-to-edge over the whole stage
-  const bleed = S.mode === 'spread' && !!settings.leather;
-  const lb = parseFloat(getComputedStyle(el.book).getPropertyValue('--lb')) || 30;
-  let aw, ah;
-  if (bleed) { aw = Math.max(100, st.clientWidth - 2 * lb); ah = Math.max(100, st.clientHeight - 2 * lb); }
-  else ({ aw, ah } = stageBox());
   let h = Math.min(ah, aw / cols / S.aspect);
   let w = h * S.aspect;
   S.pw = Math.round(w * S.zoom); S.ph = Math.round(h * S.zoom);
   el.book.style.width = (S.pw * cols) + 'px';
   el.book.style.height = S.ph + 'px';
   el.book.classList.toggle('single', S.mode === 'single');
-  el.book.classList.toggle('bleed', bleed);
-  el.bookWrap.classList.toggle('bleed', bleed);
   el.bookWrap.classList.toggle('fit', S.zoom <= 1.001);
-  // how far the leather reaches beyond the pages so that it meets the screen edges
-  const fx = bleed && S.zoom <= 1.001 ? Math.max(lb, (st.clientWidth - S.pw * cols) / 2) : lb;
-  const fy = bleed && S.zoom <= 1.001 ? Math.max(lb, (st.clientHeight - S.ph) / 2) : lb;
-  el.book.style.setProperty('--fx', fx + 'px');
-  el.book.style.setProperty('--fy', fy + 'px');
 }
 
 async function showCurrent() {
@@ -1686,7 +1675,7 @@ function initSettingsUI() {
   });
   swatches('#hlColors', 'hlColor'); swatches('#leatherColors', 'leatherColor');
   $('#setLeather').checked = settings.leather;
-  $('#setLeather').addEventListener('change', e => { settings.leather = e.target.checked; saveSettings(); applyPageLook(); relayout(); });
+  $('#setLeather').addEventListener('change', e => { settings.leather = e.target.checked; saveSettings(); applyPageLook(); });
 }
 
 /* =========================================================
@@ -1845,7 +1834,7 @@ document.addEventListener('keydown', e => {
         case 'm': cycleMode(); break;
         case 'r': toggleTTS(); break;
         case 'h': setHlMode(HL_MODES[(HL_MODES.indexOf(settings.hlMode) + 1) % 4], true); break;
-        case 'l': settings.leather = !settings.leather; saveSettings(); applyPageLook(); relayout(); $('#setLeather').checked = settings.leather; break;
+        case 'l': settings.leather = !settings.leather; saveSettings(); applyPageLook(); $('#setLeather').checked = settings.leather; break;
         case 'a': toggleAuto(); break;
         case 'd': cycleTheme(); break;
         case 'z': toggleFocus(); break;
@@ -1858,27 +1847,7 @@ window.addEventListener('beforeunload', () => { if ('speechSynthesis' in window)
 /* =========================================================
    Boot
    ========================================================= */
-/** PDF handed over from the book list page (IndexedDB 'ammazan-handoff'); read once, then deleted */
-function takeHandoff() {
-  return new Promise(resolve => {
-    try {
-      const o = indexedDB.open('ammazan-handoff', 1);
-      o.onupgradeneeded = () => o.result.createObjectStore('f');
-      o.onerror = () => resolve(null);
-      o.onsuccess = () => {
-        const db = o.result, tx = db.transaction('f', 'readwrite'), st = tx.objectStore('f');
-        const g = st.get('pending');
-        g.onsuccess = () => { const file = g.result || null; st.delete('pending'); tx.oncomplete = () => { db.close(); resolve(file); }; };
-        g.onerror = () => resolve(null);
-      };
-    } catch { resolve(null); }
-  });
-}
-
-(async function boot() {
-  // wait for the login check (gate.js); it also hands us the Google API key
-  const cfg = await window.AMMAZAN_GATE;
-  settings.apiKey = (cfg && cfg.apiKey) || '';
+(function boot() {
   applyTheme();
   applyPageLook();
   initSettingsUI();
@@ -1888,11 +1857,6 @@ function takeHandoff() {
   // deep link: ?drive=FILE_ID&page=N  or  ?url=https://…pdf
   const q = new URLSearchParams(location.search);
   const page = parseInt(q.get('page'), 10) || undefined;
-  if (q.get('handoff')) {
-    const f = await takeHandoff();
-    if (f) { openLocal(f); return; }
-    toast('ফাইলটি পাওয়া যায়নি, "Choose a PDF" দিয়ে আবার বেছে নিন');
-  }
   if (q.get('drive')) loadFromInput(q.get('drive'), page);
   else if (q.get('url')) loadFromInput(q.get('url'), page);
 })();
