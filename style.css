@@ -68,6 +68,7 @@ kbd { font-family: var(--font); font-size: 12px; padding: 3px 7px; border-radius
 ::-webkit-scrollbar-track { background: transparent; }
 
 .screen { position: fixed; inset: 0; display: none; }
+@supports (height: 100dvh) { #reader.screen { height: 100dvh; } }
 .screen.active { display: block; }
 
 /* ---------- Buttons ---------- */
@@ -506,6 +507,11 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 
   box-shadow: 0 0 0 1px rgba(0,0,0,.65), inset 0 1px 1px rgba(255,255,255,.3), inset 0 -2px 3px rgba(0,0,0,.5), inset 0 0 26px rgba(0,0,0,.42), 0 28px 60px rgba(0,0,0,.5), 0 6px 14px rgba(0,0,0,.35);
   transition: left .3s, right .3s;
 }
+/* Full-screen book (two-page view): the leather covers the whole screen, pages sit in the middle */
+.book-wrap.bleed { padding: 0; }
+.book.leather.bleed .cover-frame { border-radius: 0; top: calc(var(--fy) * -1); bottom: calc(var(--fy) * -1); left: calc(var(--fx) * -1); right: calc(var(--fx) * -1);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.3), inset 0 -2px 3px rgba(0,0,0,.5), inset 0 0 26px rgba(0,0,0,.42); }
+.book.leather.bleed:not(.single) .cover-spine { top: calc(var(--fy) * -1); bottom: calc(var(--fy) * -1); }
 /* hand stitching */
 .book.leather .cover-frame::after { content: ''; position: absolute; inset: 9px; border-radius: 9px; border: 2px dashed rgba(244,226,170,.62); box-shadow: 0 1px 0 rgba(0,0,0,.55); }
 /* gold-tooled line */
