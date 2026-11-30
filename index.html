@@ -130,6 +130,7 @@
       <button class="icon-btn" id="btnBookmark" data-tip="Bookmark (B)"><svg class="ic"><use href="#i-bookmark"/></svg></button>
       <button class="icon-btn" id="btnNotes" data-tip="Notes (N)"><svg class="ic"><use href="#i-note"/></svg></button>
       <span class="sep"></span>
+      <button class="listen-btn" id="btnListen" data-tip="Listen to this book in Bangla (U)" aria-label="Listen audio"><svg class="ic"><use href="#i-headphones"/></svg><span>Listen audio</span></button>
       <button class="icon-btn" id="btnTTS" data-tip="Read aloud (R)"><svg class="ic"><use href="#i-headphones"/></svg></button>
       <button class="icon-btn" id="btnAuto" data-tip="Auto page‑turn (A)"><svg class="ic"><use href="#i-timer"/></svg></button>
       <button class="icon-btn" id="btnTheme" data-tip="Theme (D)"><svg class="ic"><use href="#i-contrast"/></svg></button>
@@ -139,6 +140,7 @@
         <button class="icon-btn" id="btnMore" data-tip="More"><svg class="ic"><use href="#i-more"/></svg></button>
         <div class="menu" id="moreMenu" hidden>
           <button class="mobile-only" data-act="jump"><svg class="ic"><use href="#i-list"/></svg>Go to page / chapter</button>
+          <button class="mobile-only" data-act="listen"><svg class="ic"><use href="#i-headphones"/></svg>Listen audio</button>
           <button class="mobile-only" data-act="notes"><svg class="ic"><use href="#i-note"/></svg>Notes</button>
           <hr class="mobile-only">
           <button data-act="download"><svg class="ic"><use href="#i-download"/></svg>Download PDF</button>
@@ -354,6 +356,7 @@
       <div><kbd>N</kbd><span>Notes</span></div>
       <div><kbd>T</kbd><span>Pages & contents sidebar</span></div>
       <div><kbd>R</kbd><span>Read aloud</span></div>
+      <div><kbd>U</kbd><span>Listen audio (Bangla reader with sentence selection)</span></div>
       <div><kbd>H</kbd><span>Cycle reading highlight (off / word / sentence / both)</span></div>
       <div><kbd>L</kbd><span>Toggle leather borders</span></div>
       <div><kbd>A</kbd><span>Auto page‑turn</span></div>
@@ -374,6 +377,11 @@
     <div class="modal-body" id="dlgBody"></div>
     <div class="modal-foot" id="dlgFoot"></div>
   </div>
+</div>
+
+<!-- ============ LISTEN AUDIO (Bangla reader) ============ -->
+<div class="listen-ov" id="listenOv" hidden>
+  <iframe id="listenFrame" title="Listen audio" allow="autoplay; clipboard-write"></iframe>
 </div>
 
 <div class="toast" id="toast"></div>
