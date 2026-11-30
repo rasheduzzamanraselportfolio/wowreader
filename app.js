@@ -372,6 +372,7 @@ async function openPdf(bytes, meta) {
 }
 
 function closeDoc() {
+  if (typeof listenUI !== 'undefined' && !listenUI.ov.hidden) closeListen();
   stopTTS(); stopAuto();
   S.searchToken++; S.renderGen++; S.ttsGen++;
   if (S.pdf) { try { S.pdf.destroy(); } catch { } }
@@ -1550,6 +1551,7 @@ function downloadBlob(blob, name) {
 }
 function menuAction(act) {
   $('#moreMenu').hidden = true;
+  if (act === 'listen') openListen();
   if (act === 'download' && S.bytes) downloadBlob(new Blob([S.bytes], { type: 'application/pdf' }), (S.title || 'document') + '.pdf');
   if (act === 'print' && S.bytes) {
     const url = URL.createObjectURL(new Blob([S.bytes], { type: 'application/pdf' }));
@@ -1709,6 +1711,47 @@ $('#btnSearch').onclick = () => openPanel('search');
 $('#btnNotes').onclick = () => openPanel('notes');
 $('#btnBookmark').onclick = toggleBookmark;
 $('#btnTTS').onclick = toggleTTS;
+
+/* ---------- Listen audio: Bangla reader (listen.html) in a full-screen overlay ---------- */
+const listenUI = { ov: $('#listenOv'), fr: $('#listenFrame'), ready: false, busy: false, payload: null };
+const sendListen = () => { listenUI.fr.contentWindow.postMessage(listenUI.payload, '*'); listenUI.fr.focus(); };
+async function openListen() {
+  if (!S.pdf) { toast('Open a book first'); return; }
+  if (listenUI.busy || !listenUI.ov.hidden) return;
+  listenUI.busy = true; stopTTS(); stopAuto();
+  let cancelled = false;
+  loader.show('Preparing audio reader', { abort() { cancelled = true; } });
+  loader.step('Reading the text of every page…');
+  try {
+    const pages = [], key = S.key;
+    for (let i = 1; i <= S.n; i++) {
+      if (cancelled || !S.pdf || S.key !== key) throw new Error('cancelled');
+      pages.push((await pageText(i)).text);
+      if (i % 5 === 0 || i === S.n) loader.progress(i / S.n);
+    }
+    loader.hide();
+    listenUI.payload = { type: 'folio-book', title: S.title, key: S.key, pages, page: S.page, theme: settings.theme };
+    listenUI.ov.hidden = false;
+    if (!listenUI.fr.getAttribute('src')) listenUI.fr.src = 'listen.html';   // first use: the page announces 'listen-ready'
+    else if (listenUI.ready) sendListen();
+  } catch (e) {
+    loader.hide();
+    if (e.message !== 'cancelled') toast('Could not prepare the audio reader');
+  }
+  listenUI.busy = false;
+}
+function closeListen(page) {
+  try { listenUI.fr.contentWindow.postMessage({ type: 'listen-stop' }, '*'); } catch { }
+  listenUI.ov.hidden = true;
+  if (page && S.pdf && page !== S.page) goto(page);
+}
+window.addEventListener('message', e => {
+  const d = e.data;
+  if (!d || e.source !== listenUI.fr.contentWindow) return;
+  if (d.type === 'listen-ready') { listenUI.ready = true; if (!listenUI.ov.hidden && listenUI.payload) sendListen(); }
+  else if (d.type === 'listen-close') closeListen(d.page);
+});
+$('#btnListen').onclick = openListen;
 $('#ttsPlay').onclick = () => S.ttsPaused ? resumeTTS() : pauseTTS();
 $('#ttsPrev').onclick = () => ttsStep(-1);
 $('#ttsNext').onclick = () => ttsStep(1);
@@ -1786,6 +1829,7 @@ new ResizeObserver(debounce(() => {
 // keyboard
 document.addEventListener('keydown', e => {
   const t = e.target, typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable;
+  if (!listenUI.ov.hidden) { if (e.key === 'Escape') closeListen(); return; }   // the Bangla reader owns the keyboard while open
   if (e.key === 'Tab') showChrome();
   if (e.key === 'Escape') {
     if (closeTopModal()) return;
@@ -1833,6 +1877,7 @@ document.addEventListener('keydown', e => {
         case 't': toggleSidebar(); break;
         case 'm': cycleMode(); break;
         case 'r': toggleTTS(); break;
+        case 'u': openListen(); break;
         case 'h': setHlMode(HL_MODES[(HL_MODES.indexOf(settings.hlMode) + 1) % 4], true); break;
         case 'l': settings.leather = !settings.leather; saveSettings(); applyPageLook(); $('#setLeather').checked = settings.leather; break;
         case 'a': toggleAuto(); break;
