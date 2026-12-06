@@ -98,3 +98,17 @@ No new environment variables or packages are needed — redeploy and it works wi
 (view mode, theme, auto page‑turn, focus, fit, fullscreen, go to page, notes, OCR, highlighter …) with large touch targets and scrolling.
 The read‑aloud player is a full‑width single row, notches / home indicators are respected (`viewport-fit=cover`), and nothing overflows down to 320 px.
 Tablets (≤1024 px) get Theme and Auto page‑turn in the ⋮ menu too.
+
+## v5 — English + Bangla + Arabic OCR and read-aloud
+**OCR.** The default book language is now **English + Bengali + Arabic** (`eng+ben+ara`); pick any single language or pair in the OCR window / first-run dialog
+(Menu → OCR → *Book language*). Settings saved with the old `eng+ben` default are upgraded once. Each language downloads about 10 MB the first time.
+For a book written in only one language, choosing that language alone is faster and slightly more accurate.
+Arabic output is cleaned (presentation forms → normal letters, tatweel and invisible direction marks removed) so search and speech work, and right-to-left PDF text gets correct word spacing.
+
+**Text-to-speech.** Arabic is detected automatically, per sentence, and mixed sentences are split into Bangla / English / Arabic parts so each part gets its own voice.
+- Natural voices (free, `api/tts.js`): Zariyah and Hamed (Saudi), Salma and Shakir (Egypt) — chosen in *Settings → Read aloud → Natural voice · Arabic*. Google's Arabic voice is the automatic fallback.
+- Device voices: an installed Arabic voice is used automatically for Arabic text; if there is none, the app tells you and suggests the Natural engine.
+- Sentences also end at the Arabic question mark ؟ and the Urdu full stop ۔; long sentences break at ، and ؛.
+- `https://YOUR-SITE/api/tts?diag=1` now also tests an Arabic voice (`edgeArabicBytes`).
+
+Changed files: `ocr.js`, `bangla.js`, `app.js`, `index.html`, `api/tts.js`, `package.json`, `README.md`. No new packages or environment variables.

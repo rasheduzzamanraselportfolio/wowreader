@@ -46,7 +46,7 @@ const settings = Object.assign({
   apiKey: '', sound: true, flipMs: 700, brightness: 100, tone: 'soft', autoHide: true, hideSec: 5, keepAwake: true,
   autoSec: 15, cover: true, theme: 'neon', ttsRate: 1, ttsPitch: 1, voiceURI: '', ttsGender: 'all', ttsLang: 'all',
   hlMode: 'both', hlColor: 'yellow', leather: true, leatherColor: 'brown',
-  ocrLang: 'eng+ben', ocrAuto: true, ocrOk: false, penColor: 'yellow', relays: true, cloudSave: true, ttsAuto: true, ttsEngine: 'natural', natVoice: 'bn-BD-NabanitaNeural', legacyMode: 'convert'
+  ocrLang: 'eng+ben+ara', ocrAuto: true, ocrOk: false, penColor: 'yellow', relays: true, cloudSave: true, ttsAuto: true, ttsEngine: 'natural', natVoice: 'bn-BD-NabanitaNeural', natVoiceAr: 'ar-SA-ZariyahNeural', legacyMode: 'convert'
 }, store.get('settings', {}));
 if (!settings.apiKey) settings.apiKey = DEFAULT_API_KEY;
 const saveSettings = () => store.set('settings', settings);
@@ -1141,7 +1141,7 @@ async function pageText(i) {
       const sameLine = Math.abs(it.transform[5] - last.transform[5]) < 2;
       if (!sameLine) text += (Math.abs(it.transform[5] - last.transform[5]) > Math.abs(it.transform[0] || 10) * 2.4 ? '\n\n' : '\n');   // a big vertical gap = new paragraph
       else {
-        const gap = it.transform[4] - (last.transform[4] + last.width);
+        const gap = Math.max(it.transform[4] - (last.transform[4] + last.width), last.transform[4] - (it.transform[4] + it.width));   // works for right-to-left lines too
         if (gap > Math.abs(last.transform[0] || 10) * 0.15 && !text.endsWith(' ') && !it.str.startsWith(' ')) text += ' ';
       }
     }
@@ -1278,11 +1278,12 @@ function pickVoice() {
 }
 /* ---- Bangla-aware voice choice: Bangla text is spoken with a Bangla voice automatically ---- */
 const isBangla = t => window.BN ? BN.isBangla(t) : (t.match(/[\u0980-\u09FF]/g) || []).length > 2;
+const isArabic = t => window.BN ? BN.isArabic(t) : (t.match(/[\u0600-\u06FF]/g) || []).length > 2;
 function bestVoice(lang) {
   return speechSynthesis.getVoices().filter(v => langOf(v) === lang)
     .sort((a, b) => ((/natural|online/i.test(b.name) ? 2 : 0) + (b.localService ? 0 : 1) + (/bn-BD/i.test(b.lang) ? 1 : 0)) - ((/natural|online/i.test(a.name) ? 2 : 0) + (a.localService ? 0 : 1) + (/bn-BD/i.test(a.lang) ? 1 : 0)))[0] || null;
 }
-let noBnWarned = false;
+let noBnWarned = false, noArWarned = false;
 function voiceFor(text) {
   const v = pickVoice();
   if (settings.ttsAuto === false) return v;
@@ -1292,7 +1293,13 @@ function voiceFor(text) {
     if (!bn && !noBnWarned) { noBnWarned = true; toast('No Bangla voice found. Edge: add the Bangla language pack · Android Chrome: install Google Text‑to‑speech'); }
     return bn || v;
   }
-  if (v && langOf(v) === 'bn') return bestVoice('en') || null;   // English text, Bangla voice selected
+  if (isArabic(text)) {
+    if (v && langOf(v) === 'ar') return v;
+    const ar = bestVoice('ar');
+    if (!ar && !noArWarned) { noArWarned = true; toast('No Arabic voice found on this device — the Natural voice engine can read Arabic'); }
+    return ar || v;
+  }
+  if (v && (langOf(v) === 'bn' || langOf(v) === 'ar')) return bestVoice('en') || null;   // English text, Bangla / Arabic voice selected
   return v;
 }
 
@@ -1316,17 +1323,18 @@ function refreshVoiceUI(autoPick) {
 }
 
 const SAMPLE = { bn: 'হ্যালো, আমি এভাবেই আপনার বই পড়ে শোনাব।', hi: 'नमस्ते, मैं आपकी किताब इस तरह पढ़ूँगा।', es: 'Hola, así es como leeré tu libro.', fr: 'Bonjour, voici comment je lirai votre livre.', de: 'Hallo, so werde ich dein Buch vorlesen.', ar: 'مرحبًا، هكذا سأقرأ كتابك.' };
-function previewVoice() {
+function previewVoice(lang) {
+  lang = lang === 'ar' ? 'ar' : 'bn';
   if (S.tts && !S.ttsPaused) pauseTTS();
   cancelSpeech();
   if (natOn()) {
     unlockAudio();
-    natFetch(SAMPLE.bn, settings.natVoice).then(u => { const a = natAudio(); a.onended = a.onerror = a.ontimeupdate = null; a.src = u; a.playbackRate = natEng.get(u) === 'google' ? settings.ttsRate : 1; a.play().catch(() => { }); })
+    natFetch(SAMPLE[lang], lang === 'ar' ? settings.natVoiceAr : settings.natVoice).then(u => { const a = natAudio(); a.onended = a.onerror = a.ontimeupdate = null; a.src = u; a.playbackRate = natEng.get(u) === 'google' ? settings.ttsRate : 1; a.play().catch(() => { }); })
       .catch(() => { natDown.until = Date.now() + 60000; toast('Natural voice is unavailable — using your device voice'); });
     return;
   }
   if (!('speechSynthesis' in window)) return;
-  const v = pickVoice(), ut = new SpeechSynthesisUtterance(SAMPLE[v && langOf(v)] || (settings.ttsAuto !== false && !v && bestVoice('bn') ? SAMPLE.bn : 'Hello! This is how I will read your book aloud.'));
+  const v = pickVoice(), ut = new SpeechSynthesisUtterance(SAMPLE[v && langOf(v)] || (lang === 'ar' && bestVoice('ar') ? SAMPLE.ar : null) || (settings.ttsAuto !== false && !v && bestVoice('bn') ? SAMPLE.bn : 'Hello! This is how I will read your book aloud.'));
   ut.rate = settings.ttsRate; ut.pitch = settings.ttsPitch; if (v) { ut.voice = v; ut.lang = v.lang; }
   S.ttsUt = ut; setTimeout(() => speechSynthesis.speak(ut), 60);
 }
@@ -1339,12 +1347,17 @@ const NAT_VOICES = [
   ['bn-BD-NabanitaNeural', 'Nabanita · Bangla · female', 'female'], ['bn-BD-PradeepNeural', 'Pradeep · Bangla · male', 'male'],
   ['bn-IN-TanishaaNeural', 'Tanishaa · Bangla (India) · female', 'female'], ['bn-IN-BashkarNeural', 'Bashkar · Bangla (India) · male', 'male']
 ];
+const NAT_VOICES_AR = [
+  ['ar-SA-ZariyahNeural', 'Zariyah · Arabic (Saudi) · female', 'female'], ['ar-SA-HamedNeural', 'Hamed · Arabic (Saudi) · male', 'male'],
+  ['ar-EG-SalmaNeural', 'Salma · Arabic (Egypt) · female', 'female'], ['ar-EG-ShakirNeural', 'Shakir · Arabic (Egypt) · male', 'male']
+];
 const natG = () => (NAT_VOICES.find(v => v[0] === settings.natVoice) || NAT_VOICES[0])[2];
 const natDown = { until: 0 };
 const natOn = () => settings.ttsEngine !== 'device' && location.protocol !== 'file:' && Date.now() > natDown.until;
 /* which neural voice speaks this text? null → use the device voice (e.g. other scripts) */
 function natVoiceFor(text) {
   if (isBangla(text)) return settings.natVoice;
+  if (isArabic(text)) return settings.natVoiceAr || 'ar-SA-ZariyahNeural';
   if ((text.match(/[A-Za-z]/g) || []).length >= 2) return natG() === 'male' ? 'en-US-GuyNeural' : 'en-US-AriaNeural';
   return null;
 }
@@ -1405,7 +1418,7 @@ function runUnit(i, gen) {
   if (v) runNatural(i, gen, v); else runDevice(i, gen);
 }
 
-const SENT_RE = /(?:[^.!?।॥]|[.!?](?![\s"'”’)\]]|$))+(?:[.!?।॥]+["'”’)\]]*)?\s*/g;
+const SENT_RE = /(?:[^.!?।॥؟۔]|[.!?](?![\s"'”’)\]]|$))+(?:[.!?।॥؟۔]+["'”’)\]]*)?\s*/g;
 const ABBR = /(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|No|Fig|e\.g|i\.e)|\b[A-Z])\.$/;
 function sentenceUnits(page, text) {
   const rs = []; let m; SENT_RE.lastIndex = 0;
@@ -1418,7 +1431,7 @@ function sentenceUnits(page, text) {
   for (const [a, b] of rs) { let from = a, m2; const re = /\n[ \t]*\n/g; re.lastIndex = a; while ((m2 = re.exec(text)) && m2.index < b - 1) { if (m2.index > from) paras.push([from, m2.index]); from = m2.index + m2[0].length; } if (from < b) paras.push([from, b]); }
   for (let [a, b] of paras) {
     while (b - a > 240) { // very long sentences are spoken in pieces (browsers cut long utterances)
-      const seg = text.slice(a, a + 240); let k = Math.max(seg.lastIndexOf(', '), seg.lastIndexOf('; '), seg.lastIndexOf('— '));
+      const seg = text.slice(a, a + 240); let k = Math.max(seg.lastIndexOf(', '), seg.lastIndexOf('; '), seg.lastIndexOf('— '), seg.lastIndexOf('، '), seg.lastIndexOf('؛ '));
       if (k < 100) k = seg.lastIndexOf(' '); if (k < 40) k = 239;
       out.push([a, a + k + 1]); a += k + 1;
     }
@@ -1486,7 +1499,7 @@ function runDevice(i, gen) {
   if (gen !== S.ttsGen || !S.tts) return;
   const u = S.ttsUnits[i]; S.ttsIdx = i; S.ttsSent = u; S.ttsWord = null; drawTTS();
   const ut = new SpeechSynthesisUtterance(u.text), v = voiceFor(u.text);
-  ut.rate = settings.ttsRate; ut.pitch = settings.ttsPitch; if (v) { ut.voice = v; ut.lang = v.lang; }
+  ut.rate = settings.ttsRate; ut.pitch = settings.ttsPitch; if (v) { ut.voice = v; ut.lang = v.lang; } else if (isArabic(u.text)) ut.lang = 'ar-SA';
   let got = false;
   const wantWord = () => settings.hlMode === 'word' || settings.hlMode === 'both';
   const estimate = () => { // some voices (e.g. online ones) send no word events → estimate timing instead
@@ -1852,11 +1865,13 @@ function initSettingsUI() {
   $('#voicePreview').onclick = previewVoice;
   $('#setNat').innerHTML = NAT_VOICES.map(v => `<option value="${v[0]}" ${v[0] === settings.natVoice ? 'selected' : ''}>${v[1]}</option>`).join('');
   $('#setNat').onchange = e => { settings.natVoice = e.target.value; saveSettings(); restartTTSSoon(); previewVoice(); };
+  $('#setNatAr').innerHTML = NAT_VOICES_AR.map(v => `<option value="${v[0]}" ${v[0] === settings.natVoiceAr ? 'selected' : ''}>${v[1]}</option>`).join('');
+  $('#setNatAr').onchange = e => { settings.natVoiceAr = e.target.value; saveSettings(); restartTTSSoon(); previewVoice('ar'); };
   $$('#engineSeg button').forEach(b => {
     b.classList.toggle('active', b.dataset.e === (settings.ttsEngine || 'natural'));
     b.onclick = () => { settings.ttsEngine = b.dataset.e; natDown.until = 0; saveSettings(); $$('#engineSeg button').forEach(x => x.classList.toggle('active', x === b)); $('#natRow').hidden = b.dataset.e === 'device'; restartTTSSoon(); };
   });
-  $('#natRow').hidden = settings.ttsEngine === 'device';
+  $('#natRow').hidden = $('#natRowAr').hidden = settings.ttsEngine === 'device';
   $('#setTtsAuto').checked = settings.ttsAuto !== false;
   $('#setLegacy').value = settings.legacyMode || 'convert';
   $('#setLegacy').addEventListener('change', e => { settings.legacyMode = e.target.value; saveSettings(); S.textCache.clear(); if (S.tts && !S.ttsPaused) speakCurrent(); });

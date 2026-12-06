@@ -1,8 +1,8 @@
 {
   "name": "bangla-reader",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
-  "description": "Bangla Reader — PDF & text reader with Bangla read-aloud, OCR and a permanent MongoDB cloud library with device sync",
+  "description": "Bangla Reader — PDF & text reader with English · Bangla · Arabic OCR and natural read-aloud, plus a permanent MongoDB cloud library with device sync",
   "engines": {
     "node": ">=18"
   },

@@ -13,6 +13,10 @@ const VOICES = new Set([
   'en-US-GuyNeural',
   'en-IN-NeerjaNeural',
   'en-IN-PrabhatNeural',
+  'ar-SA-ZariyahNeural',
+  'ar-SA-HamedNeural',
+  'ar-EG-SalmaNeural',
+  'ar-EG-ShakirNeural',
 ]);
 
 const message = error =>
@@ -75,6 +79,8 @@ function splitIntoPieces(text, maxLength = 180) {
   while (remaining.length > maxLength) {
     let splitAt = Math.max(
       remaining.lastIndexOf('। ', maxLength),
+      remaining.lastIndexOf('؟ ', maxLength),
+      remaining.lastIndexOf('، ', maxLength),
       remaining.lastIndexOf(', ', maxLength),
       remaining.lastIndexOf('; ', maxLength),
       remaining.lastIndexOf(' ', maxLength)
@@ -161,6 +167,14 @@ module.exports = async (req, res) => {
       }
 
       try {
+        diagnostic.edgeArabicBytes = (
+          await edge('مرحبا بكم في القارئ', 'ar-SA-ZariyahNeural', 0)
+        ).length;
+      } catch (error) {
+        diagnostic.edgeArabic = message(error);
+      }
+
+      try {
         diagnostic.googleBytes = (
           await google(sample, 'bn-BD-NabanitaNeural')
         ).length;
@@ -181,9 +195,10 @@ module.exports = async (req, res) => {
       .slice(0, 700);
 
     const isBangla = (text.match(/[ঀ-৿]/g) || []).length > 2;
+    const isArabic = !isBangla && (text.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length > 2;
 
     text = text
-      .replace(/&/g, isBangla ? ' এবং ' : ' and ')
+      .replace(/&/g, isBangla ? ' এবং ' : isArabic ? ' و ' : ' and ')
       .replace(/[<>"]/g, ' ')
       .replace(/\s{2,}/g, ' ')
       .trim();

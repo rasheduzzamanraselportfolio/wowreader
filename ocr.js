@@ -10,8 +10,9 @@
 const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const OCR_MIN = 20;   // pages with fewer text characters than this are treated as image-only
 const OCR_LANGS = [
-  ['eng', 'English'], ['ben', 'Bengali (বাংলা)'], ['eng+ben', 'English + Bengali'], ['hin', 'Hindi (हिन्दी)'],
-  ['urd', 'Urdu'], ['ara', 'Arabic'], ['spa', 'Spanish'], ['fra', 'French'], ['deu', 'German'], ['ita', 'Italian'],
+  ['eng+ben+ara', 'English + Bengali + Arabic (বাংলা · العربية)'], ['eng', 'English'], ['ben', 'Bengali (বাংলা)'], ['ara', 'Arabic (العربية)'],
+  ['eng+ben', 'English + Bengali'], ['eng+ara', 'English + Arabic'], ['ben+ara', 'Bengali + Arabic'], ['hin', 'Hindi (हिन्दी)'],
+  ['urd', 'Urdu'], ['spa', 'Spanish'], ['fra', 'French'], ['deu', 'German'], ['ita', 'Italian'],
   ['por', 'Portuguese'], ['rus', 'Russian'], ['tur', 'Turkish'], ['chi_sim', 'Chinese (Simplified)'], ['jpn', 'Japanese'], ['kor', 'Korean']
 ];
 
@@ -246,7 +247,7 @@ async function detectScanned() {
   const oddFont = Object.values(S.bn || {}).some(b => b && b.junk);
   openDialog(oddFont ? 'Bangla text can’t be read directly' : 'This looks like a scanned book', `
     <p>${oddFont ? 'These pages use an old Bangla font (or have no real text), so their text can’t be spoken correctly.' : 'Its pages are pictures, so search, copy and read‑aloud can’t see the text yet.'}</p>
-    <p style="margin-top:8px">Bangla Reader can recognise the text <b>on your device</b> — nothing is uploaded. The first run downloads the OCR engine and language data (about 10–20&nbsp;MB, once).</p>
+    <p style="margin-top:8px">Bangla Reader can recognise the text <b>on your device</b> — nothing is uploaded. The first run downloads the OCR engine and language data (about 10&nbsp;MB per language, once).</p>
     <div class="set-row" style="border:0;padding-bottom:0"><label><b>Book language</b></label><select id="dlgOcrLang" class="text-input select">${opts}</select></div>`,
     [{ label: 'Not now' },
      { label: 'Recognise this book', primary: true, action: () => { settings.ocrLang = $('#dlgOcrLang').value; settings.ocrOk = true; saveSettings(); ocrAllFromHere(); } }]);
@@ -327,3 +328,7 @@ function ocrMenu(act) { if (act === 'ocr') openOcr(); else if (act === 'exporttx
 function ocrCleared() { idbClear(); }
 
 initOcrUI();
+
+/* v5: books now default to English + Bengali + Arabic. Settings saved by older versions that still hold the old default are upgraded once. */
+if (settings.ocrLang === 'eng+ben' && !settings.ocrAraMigrated) { settings.ocrLang = 'eng+ben+ara'; }
+if (!settings.ocrAraMigrated) { settings.ocrAraMigrated = true; saveSettings(); }

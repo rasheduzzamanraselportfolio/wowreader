@@ -14,6 +14,7 @@
   /* ---------- character classes ---------- */
   const BN_RE = /[ঀ-৿]/g;
   const LAT_RE = /[A-Za-z]/g;
+  const AR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;   // Arabic script (Arabic, Persian, Urdu …)
   const PUA_RE = /[-�]/g;
   // bytes 0x80-0x9F as Windows-1252 characters (some PDFs expose Bijoy glyph codes as C1 controls)
   const CP1252 = { 0x80: '€', 0x82: '‚', 0x83: 'ƒ', 0x84: '„', 0x85: '…', 0x86: '†', 0x87: '‡', 0x88: 'ˆ', 0x89: '‰', 0x8A: 'Š', 0x8B: '‹', 0x8C: 'Œ', 0x8E: 'Ž', 0x91: '‘', 0x92: '’', 0x93: '“', 0x94: '”', 0x95: '•', 0x96: '–', 0x97: '—', 0x98: '˜', 0x99: '™', 0x9A: 'š', 0x9B: '›', 0x9C: 'œ', 0x9E: 'ž', 0x9F: 'Ÿ' };
@@ -85,9 +86,15 @@
   const CONS = '[ক-হড়ঢ়য়]';
   const CLUSTER = CONS + '(?:্‍?' + CONS + ')*';
   const PRE_FIX = new RegExp('(^|[\\s\\p{P}‌‍])([িেৈ])(' + CLUSTER + ')', 'gu');
+  /** Arabic clean-up: presentation forms (ﻣﺮﺣﺒﺎ, common in PDFs) → normal letters, tatweel and bidi marks removed */
+  function fixArabic(r) {
+    r = r.replace(/[\uFB50-\uFDFF\uFE70-\uFEFF]+/g, m => m.normalize('NFKC'));
+    return r.replace(/[\u0640\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').normalize('NFC');
+  }
   function fixUnicode(s) {
     if (!s) return s;
     let r = s.replace(/[​﻿­⁠]/g, '').normalize('NFC');
+    if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(r)) r = fixArabic(r);
     if (/[ঀ-৿]/.test(r)) {
       r = r.replace(PRE_FIX, '$1$3$2').normalize('NFC');                       // vowel sign typed before the letter → after it
       r = r.replace(/য়/g, 'য়').replace(/ড়/g, 'ড়').replace(/ঢ়/g, 'ঢ়');
@@ -119,10 +126,13 @@
     const letters = count(text, /\p{L}/gu);
     return n >= 30 && letters < n * 0.35;
   }
-  const bnShare = t => { const b = count(t, BN_RE), l = count(t, LAT_RE); return b + l ? b / (b + l) : 0; };
+  const bnShare = t => { const b = count(t, BN_RE), l = count(t, LAT_RE) + count(t, AR_RE); return b + l ? b / (b + l) : 0; };
+  const arShare = t => { const a = count(t, AR_RE), o = count(t, LAT_RE) + count(t, BN_RE); return a + o ? a / (a + o) : 0; };
+  /** Arabic-script text: an Arabic-letter share of 35 %+ */
+  const isArabic = t => count(t, AR_RE) > 2 && arShare(t) >= 0.35;
   /** Bangla unless clearly English: a Bangla-letter share of 35 %+ (Bangla digits count too) */
   const isBangla = t => count(t, BN_RE) > 2 && bnShare(t) >= 0.35;
-  const script = t => count(t, BN_RE) > 2 && bnShare(t) >= 0.35 ? 'bn' : count(t, LAT_RE) >= 2 ? 'en' : 'other';
+  const script = t => count(t, BN_RE) > 2 && bnShare(t) >= 0.35 ? 'bn' : isArabic(t) ? 'ar' : count(t, LAT_RE) >= 2 ? 'en' : 'other';
 
   /* ---------- page preparation (called by pageText in app.js) ---------- */
   const BIJOY_FONT = /sutonny|bijoy|[a-z]MJ(?![a-z])|\bMJ\b|lekhoni|tonnu/i;
@@ -162,22 +172,27 @@
   /** text → what the neural voice should be sent (symbols that would be read aloud are removed) */
   function speech(t) {
     let s = t.replace(/[​﻿­⁠‌]/g, '').replace(/\s+/g, ' ');
-    const bn = isBangla(s);
+    const bn = isBangla(s), ar = !bn && isArabic(s);
+    if (ar) s = fixArabic(s).replace(/[،]/g, '، ').replace(/٪/g, ' في المئة ');
     s = s.replace(/\s*[–—―−]\s*/g, ', ').replace(/(^|\s)-(\s|$)/g, '$1, ').replace(/[•●■▪◦▶►→←↑↓★☆※]/g, ' ')
-      .replace(/&/g, bn ? ' এবং ' : ' and ').replace(/[<>]/g, ' ').replace(/[_~^`|\\]{1,}/g, ' ').replace(/\.{3,}|…/g, bn ? '।' : '.')
+      .replace(/&/g, bn ? ' এবং ' : ar ? ' و ' : ' and ').replace(/[<>]/g, ' ').replace(/[_~^`|\\]{1,}/g, ' ').replace(/\.{3,}|…/g, bn ? '।' : '.')
       .replace(/\s{2,}/g, ' ').trim();
     return s;
   }
-  /** splits a sentence into [start,end) ranges where the script changes (3+ Latin words inside Bangla, or Bangla inside English) */
+  /** splits a sentence into [start,end) ranges where the script changes: Bangla / English / Arabic
+      (a short English run stays inside Bangla or Arabic speech; Bangla and Arabic are never handed to the English voice) */
   function scriptRuns(text) {
     const tokens = []; const re = /\S+/g; let m;
-    while ((m = re.exec(text))) { const w = m[0]; const b = count(w, BN_RE), l = count(w, LAT_RE); tokens.push({ a: m.index, b: m.index + w.length, k: b > l ? 'bn' : l > b ? 'en' : null }); }
+    while ((m = re.exec(text))) {
+      const w = m[0], b = count(w, BN_RE), l = count(w, LAT_RE), a = count(w, AR_RE), mx = Math.max(b, l, a);
+      tokens.push({ a: m.index, b: m.index + w.length, k: !mx ? null : a === mx ? 'ar' : b === mx ? 'bn' : 'en' });
+    }
     if (!tokens.length) return [[0, text.length]];
-    let last = 'bn'; tokens.forEach(t => { if (!t.k) t.k = last; else last = t.k; });
+    let last = (tokens.find(t => t.k) || { k: 'bn' }).k; tokens.forEach(t => { if (!t.k) t.k = last; else last = t.k; });
     const runs = []; tokens.forEach(t => { const r = runs[runs.length - 1]; if (r && r.k === t.k) { r.b = t.b; r.n++; } else runs.push({ k: t.k, a: t.a, b: t.b, n: 1 }); });
-    for (let i = 0; i < runs.length; i++) {          // a short English run stays inside the Bangla voice's sentence; Bangla is never handed to the English voice
+    for (let i = 0; i < runs.length; i++) {
       const r = runs[i];
-      if (r.k === 'en' && r.n < 3 && runs.length > 1) {
+      if (runs.length > 1 && ((r.k === 'en' && r.n < 3) || (r.k !== 'en' && r.n < 2 && r.b - r.a < 4))) {
         const nb = runs[i - 1] || runs[i + 1];
         nb.a = Math.min(nb.a, r.a); nb.b = Math.max(nb.b, r.b); nb.n += r.n; runs.splice(i, 1); i = -1;
       }
@@ -189,7 +204,7 @@
   /* =========================================================
      Browser only: saved page text in MongoDB (/api/text)
      ========================================================= */
-  const BN = { cp1252Fix, bijoyToUnicode, fixUnicode, pageLooksBijoy, isJunk, isBangla, script, prepare, speech, scriptRuns, bnShare };
+  const BN = { cp1252Fix, bijoyToUnicode, fixUnicode, pageLooksBijoy, isJunk, isBangla, isArabic, fixArabic, script, prepare, speech, scriptRuns, bnShare };
 
   if (typeof window !== 'undefined' && typeof S !== 'undefined') {
     const ST = { off: false, loaded: false, q: {}, timer: 0, fails: 0, key: null, gen: 0 };
@@ -283,7 +298,7 @@
       $('#textPage').textContent = `Page ${tp} of ${S.n}`;
       $('#textKind').textContent = KIND[kind] || kind;
       $('#textArea').value = r.text.trim();
-      $('#textArea').lang = isBangla(r.text) ? 'bn' : 'en';
+      $('#textArea').lang = isBangla(r.text) ? 'bn' : isArabic(r.text) ? 'ar' : 'en'; $('#textArea').dir = isArabic(r.text) ? 'rtl' : 'auto';
       $('#textStatus').textContent = s ? (s.s === 'edit' ? 'Your corrected version is saved.' : 'This page’s text is stored on your cloud shelf.') : (hasApi() ? 'Not stored yet.' : 'Cloud shelf is off — text is not stored.');
     }
     $('#textPrev').onclick = () => { if (tp > 1) { tp--; renderText(); } };
