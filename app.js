@@ -1,8 +1,16 @@
 /* =========================================================
-   Folio — PDF Book Reader  ·  app.js
+   Bangla Reader — PDF Book Reader  ·  app.js
    Google Drive link → realistic book view (PDF.js + custom 3D page flip)
    ========================================================= */
 'use strict';
+// one-time migration from the old "folio:" keys
+try {
+  if (!localStorage.getItem('bnr:migrated')) {
+    Object.keys(localStorage).filter(k => k.startsWith('folio:')).forEach(k => { if (localStorage.getItem('bnr:' + k.slice(6)) === null) localStorage.setItem('bnr:' + k.slice(6), localStorage.getItem(k)); });
+    localStorage.setItem('bnr:migrated', '1');
+  }
+} catch { }
+
 
 /* Built-in Google API key (used when no key is saved in Settings).
    NOTE: anything in client-side code is visible to visitors — restrict this key in Google Cloud Console
@@ -28,19 +36,24 @@ const setUrl = u => { try { history.replaceState(null, '', u); } catch { /* igno
 const baseUrl = () => location.href.split(/[?#]/)[0];
 
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('folio:' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('folio:' + k, JSON.stringify(v)); } catch { /* quota */ } },
-  del(k) { try { localStorage.removeItem('folio:' + k); } catch { } }
+  get(k, d) { try { const v = localStorage.getItem('bnr:' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('bnr:' + k, JSON.stringify(v)); } catch { /* quota */ } },
+  del(k) { try { localStorage.removeItem('bnr:' + k); } catch { } }
 };
 
 /* ---------- settings ---------- */
 const settings = Object.assign({
   apiKey: '', sound: true, flipMs: 700, brightness: 100, tone: 'soft', autoHide: true, hideSec: 5, keepAwake: true,
-  autoSec: 15, cover: true, theme: 'dark', ttsRate: 1, ttsPitch: 1, voiceURI: '', ttsGender: 'all', ttsLang: 'all',
-  hlMode: 'both', hlColor: 'yellow', leather: true, leatherColor: 'brown'
+  autoSec: 15, cover: true, theme: 'neon', ttsRate: 1, ttsPitch: 1, voiceURI: '', ttsGender: 'all', ttsLang: 'all',
+  hlMode: 'both', hlColor: 'yellow', leather: true, leatherColor: 'brown',
+  ocrLang: 'eng+ben', ocrAuto: true, ocrOk: false, penColor: 'yellow', relays: true, cloudSave: true, ttsAuto: true, ttsEngine: 'natural', natVoice: 'bn-BD-NabanitaNeural', legacyMode: 'convert'
 }, store.get('settings', {}));
 if (!settings.apiKey) settings.apiKey = DEFAULT_API_KEY;
 const saveSettings = () => store.set('settings', settings);
+/* respect "reduce motion": page turns become near-instant */
+const flipMs = () => (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ? 120 : settings.flipMs;
+/* optional feature modules (ocr.js, tools.js) register global hooks; a failing hook never breaks the reader */
+const hook = (names, ...a) => names.split(' ').forEach(n => { try { if (typeof window[n] === 'function') window[n](...a); } catch (e) { console.warn('[Bangla Reader] hook', n, e); } });
 
 /* ---------- state ---------- */
 const S = {
@@ -52,8 +65,8 @@ const S = {
   textCache: new Map(), searchToken: 0, searchTerm: '',
   autoTimer: null, tts: false, ttsGen: 0, ttsT: null,
   lastTurn: Date.now(), lastFirst: 0, lastCount: 1, dwell: [], lastWheel: 0,
-  suppressScroll: false, endToast: false,
-  pgs: {}, ttsUnits: [], ttsPages: [], ttsIdx: 0, ttsKey: '', ttsPaused: false, ttsSent: null, ttsWord: null, ttsEst: 0, ttsScrollAt: 0, ttsUt: null
+  suppressScroll: false, endToast: false, ocr: {}, nat: {}, hls: {}, pen: false, ocrHinted: false,
+  isText: false, bn: {}, saved: {}, pgs: {}, ttsUnits: [], ttsPages: [], ttsIdx: 0, ttsKey: '', ttsPaused: false, ttsSent: null, ttsWord: null, ttsEst: 0, ttsScrollAt: 0, ttsUt: null
 };
 
 /* ---------- DOM ---------- */
@@ -129,12 +142,16 @@ function showScreen(name) {
 /* =========================================================
    Theme & page look
    ========================================================= */
-const THEMES = ['dark', 'light', 'sepia'];
+const THEMES = ['neon', 'dark', 'light', 'sepia'];
+const THEME_NAMES = { neon: 'Neon', dark: 'Dark', light: 'Light', sepia: 'Sepia' };
+if (!THEMES.includes(settings.theme)) settings.theme = 'neon';
+if (!store.get('neonSeen', false)) { store.set('neonSeen', true); settings.theme = 'neon'; store.set('settings', settings); }   // one-time: show the new Neon theme; Dark stays one tap away
 function applyTheme() { document.documentElement.dataset.theme = settings.theme; }
+function syncThemeSeg() { $$('#themeSeg button').forEach(b => b.classList.toggle('active', b.dataset.theme === settings.theme)); }
 function cycleTheme() {
   settings.theme = THEMES[(THEMES.indexOf(settings.theme) + 1) % THEMES.length];
   saveSettings(); applyTheme();
-  toast('Theme: ' + settings.theme[0].toUpperCase() + settings.theme.slice(1));
+  toast('Theme: ' + THEME_NAMES[settings.theme]); syncThemeSeg();
 }
 function applyPageLook() {
   const root = document.documentElement.style;
@@ -145,7 +162,7 @@ function applyPageLook() {
   f += `brightness(${settings.brightness / 100})`;
   root.setProperty('--page-filter', f);
   root.setProperty('--paper', paper);
-  root.setProperty('--flip-ms', settings.flipMs + 'ms');
+  root.setProperty('--flip-ms', flipMs() + 'ms');
   const d = document.documentElement.dataset;
   d.tone = settings.tone; d.hlc = settings.hlColor; d.leather = settings.leatherColor;
   el.book.classList.toggle('leather', !!settings.leather);
@@ -224,6 +241,9 @@ const PROXIES = [
   u => `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(u)}`
 ];
 
+/* public relays are third-party servers that would see the file: can be switched off in Settings */
+const relays = () => settings.relays === false ? [] : PROXIES;
+
 async function tryAttempts(attempts, meta, title) {
   const ctrl = new AbortController();
   loader.show(title, ctrl);
@@ -241,7 +261,7 @@ async function tryAttempts(attempts, meta, title) {
     } catch (e) {
       if (ctrl.signal.aborted) return;
       log.push(`${a.name}: ${e.message}`);
-      console.warn('[Folio]', a.name, e);
+      console.warn('[Bangla Reader]', a.name, e);
     }
   }
   loader.hide();
@@ -264,7 +284,7 @@ function loadFromInput(raw, startPage) {
     const exp = `https://docs.google.com/${doc.kind}/d/${doc.id}/export?format=pdf`;
     const attempts = [];
     if (key) attempts.push({ name: 'Google Drive API', url: `https://www.googleapis.com/drive/v3/files/${doc.id}/export?mimeType=application/pdf&key=${key}`, nameUrl: `https://www.googleapis.com/drive/v3/files/${doc.id}?fields=name&key=${key}` });
-    PROXIES.forEach((p, i) => attempts.push({ name: `relay ${i + 1}`, url: p(exp) }));
+    relays().forEach((p, i) => attempts.push({ name: `relay ${i + 1}`, url: p(exp) }));
     return tryAttempts(attempts, { key: 'drive:' + doc.id, startPage, source: { type: 'drive', id: doc.id, link: input } }, 'Fetching from Google Docs');
   }
 
@@ -278,12 +298,12 @@ function loadFromInput(raw, startPage) {
       nameUrl: `https://www.googleapis.com/drive/v3/files/${id}?fields=name&supportsAllDrives=true&key=${key}`
     });
     attempts.push({ name: 'direct download', url: direct });
-    PROXIES.forEach((p, i) => attempts.push({ name: `relay ${i + 1}`, url: p(direct) }));
+    relays().forEach((p, i) => attempts.push({ name: `relay ${i + 1}`, url: p(direct) }));
     return tryAttempts(attempts, { key: 'drive:' + id, startPage, source: { type: 'drive', id, link: input } }, 'Fetching from Google Drive');
   }
 
   if (/^https?:\/\//i.test(input)) {
-    const attempts = [{ name: 'direct link', url: input }, ...PROXIES.map((p, i) => ({ name: `relay ${i + 1}`, url: p(input) }))];
+    const attempts = [{ name: 'direct link', url: input }, ...relays().map((p, i) => ({ name: `relay ${i + 1}`, url: p(input) }))];
     const name = decodeURIComponent(input.split('?')[0].split('/').pop() || '');
     return tryAttempts(attempts, { key: 'url:' + input, title: /\.pdf$/i.test(name) ? name : '', startPage, source: { type: 'url', link: input } }, 'Fetching PDF');
   }
@@ -292,12 +312,14 @@ function loadFromInput(raw, startPage) {
 
 async function openLocal(file) {
   if (!file) return;
-  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { toast('Please choose a PDF file'); return; }
+  const isTxt = /\.txt$/i.test(file.name) || (file.type === 'text/plain' && !/\.pdf$/i.test(file.name));
+  if (!isTxt && file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { toast('Please choose a PDF or a text (.txt) file'); return; }
   loader.show('Opening your book');
   loader.step('Reading file…');
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    await openPdf(bytes, { key: `local:${file.name}:${file.size}`, title: file.name, source: { type: 'local', name: file.name, size: file.size } });
+    await openPdf(bytes, { key: `local:${file.name}:${file.size}`, title: file.name, source: { type: 'local', name: file.name, size: file.size }, doc: isTxt ? await TXT.fromBytes(bytes, file.name) : null });
+    if (S.pdf) hook('cloudAfterLocal', file, bytes);
   } catch (e) { loader.hide(); showLoadError(e); }
 }
 
@@ -307,7 +329,7 @@ function showLoadError(err, log = []) {
     <p class="err-msg">${esc(err && err.message || 'Unknown error')}</p>
     <ol class="tips">
       <li>In Google Drive, open <b>Share → General access</b> and choose <b>“Anyone with the link”</b>.</li>
-      <li>Add a free <b>Google API key</b> in Settings — Folio then downloads straight from Google without relays.</li>
+      <li>Add a free <b>Google API key</b> in Settings — Bangla Reader then downloads straight from Google without relays.</li>
       <li>Or download the PDF and open it here with <b>Choose a PDF</b>.</li>
     </ol>${logHtml}`,
     [{ label: 'Open settings', action: () => openModal('settingsModal') },
@@ -321,21 +343,24 @@ async function openPdf(bytes, meta) {
   loader.step('Preparing your book…'); loader.progress(1);
   try {
     closeDoc();
-    const task = pdfjsLib.getDocument({
-      data: bytes.slice(),
-      cMapUrl: PDFJS_CDN + '/cmaps/', cMapPacked: true,
-      standardFontDataUrl: PDFJS_CDN + '/standard_fonts/'
-    });
-    task.onPassword = (update, reason) => {
-      const pw = prompt(reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD ? 'Wrong password, try again:' : 'This PDF is password‑protected. Enter password:');
-      if (pw === null) task.destroy(); else update(pw);
-    };
-    const pdf = await task.promise;
+    let pdf = meta.doc;                                    // a text file arrives as a ready-made document (textdoc.js)
+    if (!pdf) {
+      const task = pdfjsLib.getDocument({
+        data: bytes.slice(),
+        cMapUrl: PDFJS_CDN + '/cmaps/', cMapPacked: true,
+        standardFontDataUrl: PDFJS_CDN + '/standard_fonts/'
+      });
+      task.onPassword = (update, reason) => {
+        const pw = prompt(reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD ? 'Wrong password, try again:' : 'This PDF is password‑protected. Enter password:');
+        if (pw === null) task.destroy(); else update(pw);
+      };
+      pdf = await task.promise;
+    }
 
-    S.pdf = pdf; S.n = pdf.numPages; S.bytes = bytes; S.key = meta.key; S.source = meta.source;
+    S.pdf = pdf; S.isText = !!pdf.isText; S.n = pdf.numPages; S.bytes = bytes; S.key = meta.key; S.source = meta.source;
     let title = meta.title;
     if (!title) { try { const md = await pdf.getMetadata(); title = md && md.info && md.info.Title; } catch { } }
-    S.title = (title || 'Untitled document').replace(/\.pdf$/i, '');
+    S.title = (title || 'Untitled document').replace(/\.(pdf|txt)$/i, '');
 
     const p1 = await pdf.getPage(1);
     const vp = p1.getViewport({ scale: 1 });
@@ -343,15 +368,17 @@ async function openPdf(bytes, meta) {
 
     S.bookmarks = store.get('marks:' + S.key, []);
     S.notes = store.get('notes:' + S.key, {});
+    S.hls = store.get('hls:' + S.key, {}); S.nat = {}; S.bn = {}; S.saved = {};
+    S.ocr = (typeof idbLoad === 'function') ? await idbLoad(S.key) : {}; S.ocrHinted = false;
     S.page = clamp(meta.startPage || store.get('pos:' + S.key, 1), 1, S.n);
     S.zoom = 1; S.dwell = []; S.lastTurn = Date.now(); S.endToast = false;
 
     $('#docTitle').textContent = S.title;
     $('#docTitle').title = S.title;
-    $('#docMeta').textContent = `${S.n} pages${meta.source.type === 'drive' ? ' · Google Drive' : meta.source.type === 'local' ? ' · Local file' : ''}`;
+    $('#docMeta').textContent = `${S.n} pages${meta.source.type === 'drive' ? ' · Google Drive' : meta.source.type === 'local' ? (S.isText ? ' · Text file' : ' · Local file') : meta.source.type === 'cloud' ? ' · Cloud shelf' : ''}`;
     $('#pageTotal').textContent = S.n;
     el.scrubber.max = S.n;
-    document.title = S.title + ' — Folio';
+    document.title = S.title + ' — Bangla Reader';
     if (meta.source.type === 'drive') setUrl('?drive=' + driveParam(meta.source));
 
     showScreen('reader'); updateWake();
@@ -364,6 +391,7 @@ async function openPdf(bytes, meta) {
     loader.hide();
     if (S.page > 1) toast(`Welcome back — resumed at page ${S.page}`);
     saveRecent();
+    hook('ocrDocOpened annDocOpened bnDocOpened');
   } catch (e) {
     loader.hide();
     if (e && e.name === 'PasswordException') showLoadError(new Error('Password required to open this PDF.'));
@@ -372,12 +400,12 @@ async function openPdf(bytes, meta) {
 }
 
 function closeDoc() {
-  if (typeof listenUI !== 'undefined' && !listenUI.ov.hidden) closeListen();
   stopTTS(); stopAuto();
   S.searchToken++; S.renderGen++; S.ttsGen++;
   if (S.pdf) { try { S.pdf.destroy(); } catch { } }
   S.pdf = null; S.n = 0; S.flipping = false; S.queued = 0;
   cache.clear(); pending.clear(); S.textCache.clear(); S.ratios = {}; S.pgs = {};
+  hook('ocrDocClosed annDocClosed bnDocClosed'); S.ocr = {}; S.nat = {}; S.hls = {};
   thumbObs && thumbObs.disconnect(); scrollObs && scrollObs.disconnect();
   el.slotL.replaceChildren(); el.slotR.replaceChildren(); el.scrollView.replaceChildren();
   el.book.querySelectorAll('.leaf').forEach(l => l.remove());
@@ -394,7 +422,7 @@ function goHome() {
   $('#btnFocus').classList.remove('active');
   showScreen('landing'); updateWake();
   setUrl(baseUrl());
-  document.title = 'Folio — PDF Book Reader';
+  document.title = 'Bangla Reader — PDF Book Reader';
   renderRecent();
 }
 
@@ -447,6 +475,7 @@ function pageEl(canvas, num) {
     d.appendChild(cloneCanvas(canvas));
     d.dataset.page = num;
     if (S.searchTerm) addHighlights(d, num, S.pw, S.ph);
+    if (S.hls[num] && S.hls[num].length) hook('drawAnnots', d, num);
   } else d.classList.add('blank');
   return d;
 }
@@ -519,7 +548,7 @@ async function showCurrent() {
     else { setSlot(el.slotL, null, null); setSlot(el.slotR, canv[0], pages[0]); }
     afterPageChange();
     prefetch();
-  } catch (e) { if (S.pdf) console.warn('[Folio] render', e); }
+  } catch (e) { if (S.pdf) console.warn('[Bangla Reader] render', e); }
 }
 
 const prefetch = debounce(() => {
@@ -550,7 +579,7 @@ function takeFace(slot) {
 
 function runLeaf(leaf, from, to, opacityFrom, opacityTo) {
   return new Promise(res => {
-    const ms = settings.flipMs;
+    const ms = flipMs();
     leaf.style.transform = `rotateY(${from}deg)`;
     if (opacityFrom != null) leaf.style.opacity = opacityFrom;
     el.book.appendChild(leaf);
@@ -628,7 +657,7 @@ async function flip(dir) {
     }
     S.page = target;
   } catch (e) {
-    if (S.pdf) console.warn('[Folio] flip', e);
+    if (S.pdf) console.warn('[Bangla Reader] flip', e);
   } finally {
     S.flipping = false;
   }
@@ -759,6 +788,7 @@ async function renderScrollPage(node) {
     face.append(c);
     node.replaceChildren(face);
     if (S.searchTerm) addHighlights(face, i, w, h);
+    if (S.hls[i] && S.hls[i].length) hook('drawAnnots', face, i);
     if (S.tts) drawTTS();
   } catch { delete node.dataset.r; }
 }
@@ -837,6 +867,7 @@ function afterPageChange() {
   $('#btnNext').disabled = $('#btnLast').disabled = $('#zoneNext').disabled = last >= S.n;
 
   savePos();
+  hook('ocrPageShown', vis);
   if (el.reader.classList.contains('panel-open') && el.panel.dataset.view === 'notes') syncNote();
   if (S.tts && !S.ttsPaused && vis.join() !== S.ttsKey && !(S.mode === 'scroll' && Date.now() - S.ttsScrollAt < 1500)) {
     clearTimeout(S.ttsT); S.ttsT = setTimeout(speakCurrent, 350);
@@ -1100,13 +1131,15 @@ async function pageText(i) {
   if (S.textCache.has(i)) return S.textCache.get(i);
   const page = await S.pdf.getPage(i);
   const tc = await page.getTextContent();
-  const items = tc.items.filter(it => 'str' in it);
+  let items = tc.items.filter(it => 'str' in it), bn = null;
+  // Bangla engine: legacy Bijoy → Unicode, mis-ordered vowel signs repaired, unreadable pages flagged
+  if (window.BN) { try { bn = BN.prepare(items, page, settings); items = bn.items; } catch (e) { console.warn('[Bangla Reader] BN.prepare', e); } }
   let text = '', last = null;
   const segs = [];
   for (const it of items) {
     if (last) {
       const sameLine = Math.abs(it.transform[5] - last.transform[5]) < 2;
-      if (!sameLine) text += '\n';
+      if (!sameLine) text += (Math.abs(it.transform[5] - last.transform[5]) > Math.abs(it.transform[0] || 10) * 2.4 ? '\n\n' : '\n');   // a big vertical gap = new paragraph
       else {
         const gap = it.transform[4] - (last.transform[4] + last.width);
         if (gap > Math.abs(last.transform[0] || 10) * 0.15 && !text.endsWith(' ') && !it.str.startsWith(' ')) text += ' ';
@@ -1114,42 +1147,58 @@ async function pageText(i) {
     }
     const s0 = text.length; text += it.str; if (it.str) segs.push({ s: s0, e: text.length, it }); last = it;
   }
-  const r = { items, text, segs };
+  let r = { items, text, segs };
+  S.nat[i] = bn && bn.junk ? 0 : text.replace(/\s/g, '').length;   // characters of real text in the PDF's own text layer
+  S.bn[i] = bn;
+  const oc = S.ocr[i], sv = S.saved[i];
+  if (oc && typeof ocrToText === 'function' && (oc.force || S.nat[i] < OCR_MIN)) r = ocrToText(oc);
+  else if (sv && (sv.s === 'edit' || S.nat[i] < OCR_MIN)) r = { items: [], text: sv.t, segs: [], src: sv.s === 'edit' ? 'edit' : 'saved' };   // text stored on the cloud shelf
+  else if (bn && bn.junk) r = { items: [], text: '', segs: [] };                                  // never speak garbage
+  if (sv && sv.s === 'edit' && r.src !== 'edit') r = { items: [], text: sv.t, segs: [], src: 'edit' };
   S.textCache.set(i, r);
+  if (window.BN && BN.remember && !r.src) BN.remember(i, r.text, r.ocr ? 'ocr' : bn && bn.legacy ? 'bijoy' : bn && bn.kind === 'bn' ? 'bn' : 'pdf');
   return r;
 }
+
+/* ---------- text geometry helpers (shared by search, annotations and OCR) ---------- */
+async function ensureText(p) { S.pgs[p] = S.pgs[p] || await S.pdf.getPage(p); return pageText(p); }
+function pageGeom(p, bw, bh) {
+  const pg = S.pgs[p]; if (!pg) return null;
+  const v1 = pg.getViewport({ scale: 1 }), sc = Math.min(bw / v1.width, bh / v1.height), vp = pg.getViewport({ scale: sc });
+  return { sc, vp, ox: (bw - vp.width) / 2, oy: (bh - vp.height) / 2 };
+}
+function segBox(g, sg) {
+  const it = sg.it, tx = pdfjsLib.Util.transform(g.vp.transform, it.transform), fh = Math.hypot(tx[2], tx[3]);
+  return { x: g.ox + tx[4], y: g.oy + tx[5] - fh, w: it.width * g.sc, h: fh * 1.2, fh };
+}
+/** rectangles (in % of the page box) covering characters a..b of page p's text */
+function textRects(p, a, b, bw, bh) {
+  const t = S.textCache.get(p), g = pageGeom(p, bw, bh); if (!t || !g) return [];
+  const out = [];
+  for (const sg of t.segs) {
+    if (sg.e <= a || sg.s >= b) continue;
+    const n = sg.it.str.length || 1, f = Math.max(a, sg.s) - sg.s, e = Math.min(b, sg.e) - sg.s, bx = segBox(g, sg);
+    const x = bx.x + bx.w * f / n, x2 = bx.x + bx.w * e / n, last = out[out.length - 1];
+    if (last && Math.abs(last.y - bx.y) < bx.fh * 0.3 && x <= last.x2 + bx.fh * 0.6) last.x2 = Math.max(last.x2, x2); // join pieces on one line
+    else out.push({ x, x2, y: bx.y, h: bx.h });
+  }
+  return out.map(r => ({ l: r.x / bw * 100, t: r.y / bh * 100, w: (r.x2 - r.x) / bw * 100, h: r.h / bh * 100 }));
+}
+const rectsHtml = (rs, attrs = '') => rs.map(r => `<i ${attrs} style="left:${r.l}%;top:${r.t}%;width:${r.w}%;height:${r.h}%"></i>`).join('');
 
 async function addHighlights(face, num, boxW, boxH) {
   const term = S.searchTerm; if (!term || !S.pdf) return;
   try {
-    const [{ items }, page] = await Promise.all([pageText(num), S.pdf.getPage(num)]);
+    const t = await ensureText(num);
     if (term !== S.searchTerm) return;
-    const vp1 = page.getViewport({ scale: 1 });
-    const scale = Math.min(boxW / vp1.width, boxH / vp1.height);
-    const vp = page.getViewport({ scale });
-    const ox = (boxW - vp.width) / 2, oy = (boxH - vp.height) / 2;
-    const layer = document.createElement('div'); layer.className = 'hl-layer';
-    const tl = term.toLowerCase();
-    for (const it of items) {
-      if (!it.str) continue;
-      const s = it.str.toLowerCase();
-      let idx = s.indexOf(tl);
-      if (idx === -1) continue;
-      const tx = pdfjsLib.Util.transform(vp.transform, it.transform);
-      const fh = Math.hypot(tx[2], tx[3]);
-      const w = it.width * scale;
-      while (idx !== -1) {
-        const m = document.createElement('i');
-        const x = ox + tx[4] + w * (idx / s.length);
-        const mw = w * (tl.length / s.length);
-        const y = oy + tx[5] - fh;
-        m.style.cssText = `left:${x / boxW * 100}%;top:${y / boxH * 100}%;width:${mw / boxW * 100}%;height:${fh * 1.2 / boxH * 100}%`;
-        layer.append(m);
-        idx = s.indexOf(tl, idx + tl.length);
-      }
+    const re = new RegExp(term.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'gi'); // phrases may wrap across lines
+    const html = []; let m;
+    while ((m = re.exec(t.text)) && html.length < 200) {
+      if (!m[0]) { re.lastIndex++; continue; }
+      html.push(rectsHtml(textRects(num, m.index, m.index + m[0].length, boxW, boxH)));
     }
     face.querySelector('.hl-layer')?.remove();
-    if (layer.childElementCount) face.append(layer);
+    if (html.length) { const layer = document.createElement('div'); layer.className = 'hl-layer'; layer.innerHTML = html.join(''); face.append(layer); }
   } catch { }
 }
 
@@ -1227,6 +1276,25 @@ function pickVoice() {
   if (!('speechSynthesis' in window)) return null;
   return speechSynthesis.getVoices().find(v => v.voiceURI === settings.voiceURI) || null;
 }
+/* ---- Bangla-aware voice choice: Bangla text is spoken with a Bangla voice automatically ---- */
+const isBangla = t => window.BN ? BN.isBangla(t) : (t.match(/[\u0980-\u09FF]/g) || []).length > 2;
+function bestVoice(lang) {
+  return speechSynthesis.getVoices().filter(v => langOf(v) === lang)
+    .sort((a, b) => ((/natural|online/i.test(b.name) ? 2 : 0) + (b.localService ? 0 : 1) + (/bn-BD/i.test(b.lang) ? 1 : 0)) - ((/natural|online/i.test(a.name) ? 2 : 0) + (a.localService ? 0 : 1) + (/bn-BD/i.test(a.lang) ? 1 : 0)))[0] || null;
+}
+let noBnWarned = false;
+function voiceFor(text) {
+  const v = pickVoice();
+  if (settings.ttsAuto === false) return v;
+  if (isBangla(text)) {
+    if (v && langOf(v) === 'bn') return v;
+    const bn = bestVoice('bn');
+    if (!bn && !noBnWarned) { noBnWarned = true; toast('No Bangla voice found. Edge: add the Bangla language pack · Android Chrome: install Google Text‑to‑speech'); }
+    return bn || v;
+  }
+  if (v && langOf(v) === 'bn') return bestVoice('en') || null;   // English text, Bangla voice selected
+  return v;
+}
 
 /** fills the Language / Voice dropdowns from the voices installed in this browser */
 function refreshVoiceUI(autoPick) {
@@ -1249,16 +1317,95 @@ function refreshVoiceUI(autoPick) {
 
 const SAMPLE = { bn: 'হ্যালো, আমি এভাবেই আপনার বই পড়ে শোনাব।', hi: 'नमस्ते, मैं आपकी किताब इस तरह पढ़ूँगा।', es: 'Hola, así es como leeré tu libro.', fr: 'Bonjour, voici comment je lirai votre livre.', de: 'Hallo, so werde ich dein Buch vorlesen.', ar: 'مرحبًا، هكذا سأقرأ كتابك.' };
 function previewVoice() {
-  if (!('speechSynthesis' in window)) return;
   if (S.tts && !S.ttsPaused) pauseTTS();
-  speechSynthesis.cancel();
-  const v = pickVoice(), ut = new SpeechSynthesisUtterance(SAMPLE[v && langOf(v)] || 'Hello! This is how I will read your book aloud.');
+  cancelSpeech();
+  if (natOn()) {
+    unlockAudio();
+    natFetch(SAMPLE.bn, settings.natVoice).then(u => { const a = natAudio(); a.onended = a.onerror = a.ontimeupdate = null; a.src = u; a.playbackRate = natEng.get(u) === 'google' ? settings.ttsRate : 1; a.play().catch(() => { }); })
+      .catch(() => { natDown.until = Date.now() + 60000; toast('Natural voice is unavailable — using your device voice'); });
+    return;
+  }
+  if (!('speechSynthesis' in window)) return;
+  const v = pickVoice(), ut = new SpeechSynthesisUtterance(SAMPLE[v && langOf(v)] || (settings.ttsAuto !== false && !v && bestVoice('bn') ? SAMPLE.bn : 'Hello! This is how I will read your book aloud.'));
   ut.rate = settings.ttsRate; ut.pitch = settings.ttsPitch; if (v) { ut.voice = v; ut.lang = v.lang; }
   S.ttsUt = ut; setTimeout(() => speechSynthesis.speak(ut), 60);
 }
 
 /* ---------- split page text into sentences (with offsets into the page text) ---------- */
-const SENT_RE = /(?:[^.!?]|[.!?](?![\s"'”’)\]]|$))+(?:[.!?]+["'”’)\]]*)?\s*/g;
+/* =========================================================
+   Natural (neural) voices — free, via /api/tts. Falls back to the device voice if unavailable.
+   ========================================================= */
+const NAT_VOICES = [
+  ['bn-BD-NabanitaNeural', 'Nabanita · Bangla · female', 'female'], ['bn-BD-PradeepNeural', 'Pradeep · Bangla · male', 'male'],
+  ['bn-IN-TanishaaNeural', 'Tanishaa · Bangla (India) · female', 'female'], ['bn-IN-BashkarNeural', 'Bashkar · Bangla (India) · male', 'male']
+];
+const natG = () => (NAT_VOICES.find(v => v[0] === settings.natVoice) || NAT_VOICES[0])[2];
+const natDown = { until: 0 };
+const natOn = () => settings.ttsEngine !== 'device' && location.protocol !== 'file:' && Date.now() > natDown.until;
+/* which neural voice speaks this text? null → use the device voice (e.g. other scripts) */
+function natVoiceFor(text) {
+  if (isBangla(text)) return settings.natVoice;
+  if ((text.match(/[A-Za-z]/g) || []).length >= 2) return natG() === 'male' ? 'en-US-GuyNeural' : 'en-US-AriaNeural';
+  return null;
+}
+const natEng = new Map();              // blob url → which engine made it (the Google fallback voice has no speed control, so speed is applied while playing)
+let natWhy = '';
+const natCache = new Map();            // "voice|rate|text" → Promise<objectURL>
+function natFetch(text, voice) {
+  text = window.BN ? BN.speech(text) : text;
+  const rate = Math.round((settings.ttsRate - 1) * 100), k = voice + '|' + rate + '|' + text;
+  if (natCache.has(k)) return natCache.get(k);
+  const hdr = {}; const key = store.get('cloudKey', ''); if (key) hdr['x-access-key'] = key;
+  const p = fetch(`/api/tts?v=${voice}&r=${rate}&t=${encodeURIComponent(text)}`, { headers: hdr })
+    .then(async r => {
+      if (!r.ok) { let d = ''; try { d = (await r.json()).detail; } catch { } throw new Error(d || ('voice service answered ' + r.status)); }
+      const eng = r.headers.get('X-TTS-Engine') || 'edge', u = URL.createObjectURL(await r.blob());
+      natEng.set(u, eng); return u;
+    });
+  p.catch(e => { natCache.delete(k); natWhy = String(e && e.message || '').slice(0, 160); console.warn('[Bangla Reader] voice service:', natWhy); });
+  natCache.set(k, p);
+  if (natCache.size > 24) { const o = natCache.keys().next().value; natCache.get(o).then(u => URL.revokeObjectURL(u), () => { }); natCache.delete(o); }
+  return p;
+}
+/* one shared <audio> element: unlocked by the first click, so later sentences are allowed to play on iOS/Safari */
+let natEl = null;
+function natAudio() { return natEl || (natEl = new Audio()); }
+function unlockAudio() { try { const a = natAudio(); a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='; a.play().catch(() => { }); } catch { } }
+function killAudio() { if (natEl) { natEl.onended = natEl.onerror = natEl.ontimeupdate = null; try { natEl.pause(); } catch { } } }
+function cancelSpeech() { try { speechSynthesis.cancel(); } catch { } killAudio(); }
+
+function runNatural(i, gen, voice) {
+  const u = S.ttsUnits[i]; S.ttsIdx = i; S.ttsSent = u; S.ttsWord = null; drawTTS();
+  for (let k = 1; k <= 2; k++) { const n = S.ttsUnits[i + k], v = n && natVoiceFor(n.text); if (v) natFetch(n.text, v).catch(() => { }); }   // prefetch → no gaps
+  natFetch(u.text, voice).then(url => {
+    if (gen !== S.ttsGen || !S.tts) return;
+    const a = natAudio(), words = []; let m; const re = /\S+/g; while ((m = re.exec(u.text))) words.push([m.index, m[0].length]);
+    const total = u.text.replace(/\s/g, '').length || 1; let wi = -1;
+    a.onended = a.onerror = null; a.src = url; a.playbackRate = natEng.get(url) === 'google' ? settings.ttsRate : 1;
+    a.ontimeupdate = () => {                       // word highlight, estimated from the playback position
+      if (gen !== S.ttsGen || !a.duration) return;
+      const f = a.currentTime / a.duration; let acc = 0, idx = 0;
+      for (; idx < words.length - 1; idx++) { acc += words[idx][1] / total; if (acc >= f) break; }
+      if (idx !== wi && (settings.hlMode === 'word' || settings.hlMode === 'both')) { wi = idx; const [o, l] = words[idx]; S.ttsWord = { page: u.page, a: u.a + o, b: u.a + o + l }; drawTTS(); }
+    };
+    a.onended = () => { if (gen === S.ttsGen) runUnit(i + 1, gen); };
+    a.onerror = () => { if (gen === S.ttsGen) runDevice(i, gen); };
+    a.play().catch(() => { if (gen === S.ttsGen) { toast('Tap the play button to start the natural voice'); pauseTTS(); } });
+  }).catch(() => {
+    if (gen !== S.ttsGen) return;
+    natDown.until = Date.now() + 60000;
+    toast('Natural voice is unavailable — using your device voice' + (natWhy ? ' (' + natWhy + ')' : ''));
+    runDevice(i, gen);
+  });
+}
+function runUnit(i, gen) {
+  if (gen !== S.ttsGen || !S.tts) return;
+  if (i >= S.ttsUnits.length) { ttsAdvance(); return; }
+  const v = natOn() && natVoiceFor(S.ttsUnits[i].text);
+  if (v) runNatural(i, gen, v); else runDevice(i, gen);
+}
+
+const SENT_RE = /(?:[^.!?।॥]|[.!?](?![\s"'”’)\]]|$))+(?:[.!?।॥]+["'”’)\]]*)?\s*/g;
 const ABBR = /(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|No|Fig|e\.g|i\.e)|\b[A-Z])\.$/;
 function sentenceUnits(page, text) {
   const rs = []; let m; SENT_RE.lastIndex = 0;
@@ -1267,18 +1414,25 @@ function sentenceUnits(page, text) {
     if (prev && ABBR.test(text.slice(prev[0], prev[1]).trim())) prev[1] = end; else rs.push([m.index, end]);
   }
   const out = [];
-  for (let [a, b] of rs) {
+  const paras = [];                                                     // a paragraph break always ends a sentence (headings, lines without "।")
+  for (const [a, b] of rs) { let from = a, m2; const re = /\n[ \t]*\n/g; re.lastIndex = a; while ((m2 = re.exec(text)) && m2.index < b - 1) { if (m2.index > from) paras.push([from, m2.index]); from = m2.index + m2[0].length; } if (from < b) paras.push([from, b]); }
+  for (let [a, b] of paras) {
     while (b - a > 240) { // very long sentences are spoken in pieces (browsers cut long utterances)
-      const seg = text.slice(a, a + 240); let k = Math.max(seg.lastIndexOf(', '), seg.lastIndexOf('; '));
+      const seg = text.slice(a, a + 240); let k = Math.max(seg.lastIndexOf(', '), seg.lastIndexOf('; '), seg.lastIndexOf('— '));
       if (k < 100) k = seg.lastIndexOf(' '); if (k < 40) k = 239;
       out.push([a, a + k + 1]); a += k + 1;
     }
     out.push([a, b]);
   }
-  return out.map(([a, b]) => {
+  const runs = out.flatMap(([a, b]) => {       // Bangla and English parts of one sentence are spoken by their own voices
+    if (!window.BN) return [[a, b]];
+    const seg = text.slice(a, b); if (seg.length < 30) return [[a, b]];
+    return BN.scriptRuns(seg).map(([x, y]) => [a + x, a + y]);
+  });
+  return runs.map(([a, b]) => {
     while (a < b && /\s/.test(text[a])) a++; while (b > a && /\s/.test(text[b - 1])) b--;
     return { page, a, b, text: text.slice(a, b).replace(/\s/g, ' ') }; // same length → speech charIndex maps 1:1
-  }).filter(u => /[\p{L}\p{N}]/u.test(u.text));
+  }).filter(u => /[\p{L}\p{M}\p{N}]/u.test(u.text));
 }
 
 /* ---------- drawing the highlight on the page ---------- */
@@ -1314,6 +1468,7 @@ function drawTTS() {
     const layer = document.createElement('div'); layer.className = 'tts-layer ' + cls; layer.innerHTML = html;
     face.append(layer); first = first || layer.firstElementChild;
   });
+  if (first) hook('rulerTo', first);
   if (first && (S.mode === 'scroll' || S.zoom > 1.01)) { // keep the spoken text in view
     const c = S.mode === 'scroll' ? el.scrollView : el.bookWrap, cr = c.getBoundingClientRect(), r = first.getBoundingClientRect();
     if (r.top < cr.top + 70 || r.bottom > cr.bottom - 90) { S.ttsScrollAt = Date.now(); c.scrollBy({ top: r.top - cr.top - cr.height * 0.35, behavior: 'smooth' }); }
@@ -1327,11 +1482,10 @@ function setHlMode(m, say) {
 }
 
 /* ---------- speaking ---------- */
-function runUnit(i, gen) {
+function runDevice(i, gen) {
   if (gen !== S.ttsGen || !S.tts) return;
-  if (i >= S.ttsUnits.length) { ttsAdvance(); return; }
   const u = S.ttsUnits[i]; S.ttsIdx = i; S.ttsSent = u; S.ttsWord = null; drawTTS();
-  const ut = new SpeechSynthesisUtterance(u.text), v = pickVoice();
+  const ut = new SpeechSynthesisUtterance(u.text), v = voiceFor(u.text);
   ut.rate = settings.ttsRate; ut.pitch = settings.ttsPitch; if (v) { ut.voice = v; ut.lang = v.lang; }
   let got = false;
   const wantWord = () => settings.hlMode === 'word' || settings.hlMode === 'both';
@@ -1359,19 +1513,23 @@ function runUnit(i, gen) {
   speechSynthesis.speak(ut);
 }
 function ttsStartAt(i) {
-  const gen = ++S.ttsGen; clearTimeout(S.ttsEst); speechSynthesis.cancel();
+  const gen = ++S.ttsGen; clearTimeout(S.ttsEst); cancelSpeech();
   setTimeout(() => runUnit(i, gen), 60);
 }
 async function speakCurrent() {
   if (!S.tts || !S.pdf) return;
-  const gen = ++S.ttsGen; clearTimeout(S.ttsEst); speechSynthesis.cancel();
+  const gen = ++S.ttsGen; clearTimeout(S.ttsEst); cancelSpeech();
   const vis = visiblePages().filter(Boolean);
   let texts;
   try { texts = await Promise.all(vis.map(async p => { S.pgs[p] = S.pgs[p] || await S.pdf.getPage(p); return pageText(p); })); } catch { return; }
   if (gen !== S.ttsGen || !S.tts) return;
   S.ttsKey = vis.join(); S.ttsPages = vis; S.ttsSent = S.ttsWord = null;
   S.ttsUnits = vis.flatMap((p, k) => sentenceUnits(p, texts[k].text));
-  if (!S.ttsUnits.length) { setTimeout(() => { if (gen === S.ttsGen && S.tts) ttsAdvance(); }, 1500); return; }
+  if (!S.ttsUnits.length) {
+    if (typeof bnNeedOcr === 'function' && bnNeedOcr(vis)) return;   // unreadable Bangla font: offer OCR instead of skipping the page
+    if (typeof ocrWaitFor === 'function' && ocrWaitFor(vis)) return; // scanned page: OCR is running, reading resumes when it finishes
+    setTimeout(() => { if (gen === S.ttsGen && S.tts) ttsAdvance(); }, 1500); return;
+  }
   setTimeout(() => runUnit(0, gen), 60);
 }
 function ttsAdvance() {
@@ -1387,25 +1545,45 @@ function ttsStep(d) {
   if (i >= S.ttsUnits.length) { ttsAdvance(); return; }
   ttsStartAt(i);
 }
+/* ---- sleep timer & quick speed ---- */
+const SLEEP_OPTS = [0, 15, 30, 60]; let sleepI = 0, sleepT = null;
+function cycleSleep() {
+  sleepI = (sleepI + 1) % SLEEP_OPTS.length; clearTimeout(sleepT);
+  const m = SLEEP_OPTS[sleepI];
+  if (m) sleepT = setTimeout(() => { if (S.tts) { stopTTS(); toast('Sleep timer — reading stopped'); } sleepI = 0; updateTTSChips(); }, m * 60000);
+  updateTTSChips(); toast(m ? `Sleep timer: ${m} min` : 'Sleep timer off');
+}
+const RATES = [0.8, 1, 1.2, 1.5, 1.8];
+function cycleRate() {
+  const i = RATES.findIndex(r => Math.abs(r - settings.ttsRate) < 0.05);
+  settings.ttsRate = RATES[(i + 1) % RATES.length]; saveSettings();
+  const r = $('#setRate'); if (r) { r.value = settings.ttsRate; updateRangeFill(r); $('#rateVal').textContent = settings.ttsRate.toFixed(1) + '×'; }
+  updateTTSChips(); restartTTSSoon();
+}
+function updateTTSChips() {
+  $('#ttsRateChip').textContent = (+settings.ttsRate).toFixed(1).replace(/\.0$/, '') + '×';
+  $('#ttsSleepChip').textContent = SLEEP_OPTS[sleepI] ? SLEEP_OPTS[sleepI] + 'm' : 'Sleep';
+  $('#ttsSleepChip').classList.toggle('on', !!SLEEP_OPTS[sleepI]);
+}
 function setTTSIcon() { $('#ttsPlay use').setAttribute('href', S.ttsPaused ? '#i-play' : '#i-pause'); }
-function pauseTTS() { S.ttsPaused = true; S.ttsGen++; clearTimeout(S.ttsEst); speechSynthesis.cancel(); setTTSIcon(); }
+function pauseTTS() { S.ttsPaused = true; S.ttsGen++; clearTimeout(S.ttsEst); cancelSpeech(); setTTSIcon(); }
 function resumeTTS() {
-  S.ttsPaused = false; setTTSIcon();
+  S.ttsPaused = false; setTTSIcon(); unlockAudio();
   if (S.ttsUnits.length && S.ttsKey === visiblePages().filter(Boolean).join()) ttsStartAt(S.ttsIdx); else speakCurrent();
 }
 const restartTTSSoon = debounce(() => { if (S.tts && !S.ttsPaused && S.ttsUnits.length) ttsStartAt(S.ttsIdx); }, 350);
-function setTTSUI(on) { $('#btnTTS').classList.toggle('active', on); $('#ttsBar').hidden = !on; setTTSIcon(); }
+function setTTSUI(on) { $('#btnTTS').classList.toggle('active', on); $('#ttsBar').hidden = !on; setTTSIcon(); updateTTSChips(); }
 function toggleTTS() {
-  if (!('speechSynthesis' in window)) { toast('Read‑aloud isn’t supported in this browser'); return; }
+  if (!('speechSynthesis' in window) && !natOn()) { toast('Read‑aloud isn’t supported in this browser'); return; }
   if (S.tts) { stopTTS(); toast('Read‑aloud stopped'); return; }
-  S.tts = true; S.ttsPaused = false; S.ttsKey = ''; setTTSUI(true);
+  S.tts = true; S.ttsPaused = false; S.ttsKey = ''; setTTSUI(true); unlockAudio();
   toast('Reading aloud — press R to stop');
   speakCurrent();
 }
 function stopTTS() {
   S.tts = false; S.ttsPaused = false; S.ttsGen++; clearTimeout(S.ttsEst); clearTimeout(S.ttsT);
   S.ttsSent = S.ttsWord = null; S.ttsUnits = []; S.ttsKey = '';
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if ('speechSynthesis' in window) cancelSpeech();
   setTTSUI(false); $$('.tts-layer').forEach(n => n.remove());
 }
 
@@ -1488,7 +1666,7 @@ document.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' &&
 let tapT = 0;
 el.stage.addEventListener('click', e => {
   if (e.pointerType === 'mouse' || !S.pdf) return;
-  if (e.target.closest('.nav-zone, .tts-bar, .note-badge')) return;
+  if (S.pen || e.target.closest('.nav-zone, .tts-bar, .note-badge, .ann-layer i, .ann-pop, .ocr-chip, .pen-bar')) return;
   clearTimeout(tapT);
   tapT = setTimeout(() => { if (chromeOff()) showChrome(); else hideChrome(); }, 260);
 });
@@ -1551,10 +1729,9 @@ function downloadBlob(blob, name) {
 }
 function menuAction(act) {
   $('#moreMenu').hidden = true;
-  if (act === 'listen') openListen();
-  if (act === 'download' && S.bytes) downloadBlob(new Blob([S.bytes], { type: 'application/pdf' }), (S.title || 'document') + '.pdf');
+  if (act === 'download' && S.bytes) downloadBlob(new Blob([S.bytes], { type: S.isText ? 'text/plain;charset=utf-8' : 'application/pdf' }), (S.title || 'document') + (S.isText ? '.txt' : '.pdf'));
   if (act === 'print' && S.bytes) {
-    const url = URL.createObjectURL(new Blob([S.bytes], { type: 'application/pdf' }));
+    const url = URL.createObjectURL(new Blob([S.bytes], { type: S.isText ? 'text/plain;charset=utf-8' : 'application/pdf' }));
     if (!window.open(url, '_blank')) toast('Allow pop‑ups to open the original');
   }
   if (act === 'share') {
@@ -1565,11 +1742,16 @@ function menuAction(act) {
     navigator.clipboard.writeText(link).then(() => toast('Link copied — opens at this page'), () => prompt('Copy this link:', link));
   }
   if (act === 'jump') openJump();
+  hook('ocrMenu annMenu cloudMenu bnMenu', act);
   if (act === 'notes') openPanel('notes', true);
   if (act === 'keys') openModal('keysModal');
   if (act === 'settings') openModal('settingsModal');
 }
-$('#moreMenu').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) menuAction(b.dataset.act); });
+$('#moreMenu').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (b) menuAction(b.dataset.act);
+  const c = e.target.closest('[data-click]');            // menu entries that simply press a toolbar button (used on small screens)
+  if (c) { $('#moreMenu').hidden = true; const t = document.querySelector(c.dataset.click); if (t) t.click(); }
+});
 $('#btnMore').addEventListener('click', e => { e.stopPropagation(); $('#moreMenu').hidden = !$('#moreMenu').hidden; });
 
 /* =========================================================
@@ -1591,7 +1773,7 @@ function renderRecent() {
   $('#recentGrid').innerHTML = rec.map((r, i) => `
     <div class="rcard" tabindex="0" data-i="${i}" title="${esc(r.title)}">
       <div class="cover">${r.thumb ? `<img src="${r.thumb}" alt="">` : '<svg class="ic"><use href="#i-file"/></svg>'}</div>
-      <span class="chip-src">${r.source.type === 'drive' ? 'DRIVE' : r.source.type === 'local' ? 'LOCAL' : 'WEB'}</span>
+      <span class="chip-src">${r.source.type === 'drive' ? 'DRIVE' : r.source.type === 'local' ? 'LOCAL' : r.source.type === 'cloud' ? 'CLOUD' : 'WEB'}</span>
       <button class="icon-btn sm rdel" data-del="${i}" title="Remove"><svg class="ic"><use href="#i-x"/></svg></button>
       <h4>${esc(r.title)}</h4>
       <small>Page ${r.page} of ${r.n} · ${relTime(r.t)}</small>
@@ -1601,6 +1783,8 @@ function renderRecent() {
 function openRecent(r) {
   if (r.source.type === 'drive') loadFromInput(r.source.link || r.source.id, r.page);
   else if (r.source.type === 'url') loadFromInput(r.source.link, r.page);
+  else if (r.source.type === 'cloud' && typeof cloudOpen === 'function') cloudOpen(r.source.id, r.page).then(ok => { if (!ok) $('#fileInput').click(); });
+  else if (typeof cloudFind === 'function' && r.source.type === 'local' && cloudFind(r.source.name, r.source.size)) cloudOpen(cloudFind(r.source.name, r.source.size).id, r.page);   // picked on another device, but synced to the shelf
   else { toast(`Choose “${r.source.name}” again to continue`); $('#fileInput').click(); }
 }
 $('#recentGrid').addEventListener('click', e => {
@@ -1619,6 +1803,8 @@ $('#clearRecent').onclick = () => { store.set('recent', []); renderRecent(); };
    Settings modal
    ========================================================= */
 function initSettingsUI() {
+  $$('#themeSeg button').forEach(b => { b.onclick = () => { settings.theme = b.dataset.theme; saveSettings(); applyTheme(); syncThemeSeg(); }; });
+  syncThemeSeg();
   $('#setApiKey').value = settings.apiKey;
   $('#setSound').checked = settings.sound;
   $('#setCover').checked = settings.cover;
@@ -1651,8 +1837,9 @@ function initSettingsUI() {
   $('#setCover').addEventListener('change', e => { settings.cover = e.target.checked; saveSettings(); if (S.pdf && S.mode === 'spread') showCurrent(); });
   $('#clearAll').onclick = () => {
     if (!confirm('Delete all recent books, reading positions, bookmarks and notes?')) return;
-    Object.keys(localStorage).filter(k => k.startsWith('folio:') && k !== 'folio:settings').forEach(k => localStorage.removeItem(k));
-    S.bookmarks = []; S.notes = {}; renderMarks(); renderNotesList(); renderRecent();
+    Object.keys(localStorage).filter(k => k.startsWith('bnr:') && k !== 'bnr:settings').forEach(k => localStorage.removeItem(k));
+    S.bookmarks = []; S.notes = {}; S.hls = {}; S.ocr = {}; S.textCache.clear(); renderMarks(); renderNotesList(); renderRecent();
+    hook('ocrCleared annCleared');
     toast('Saved data cleared');
   };
   // voices
@@ -1663,6 +1850,18 @@ function initSettingsUI() {
     settings.ttsGender = b.dataset.g; refreshVoiceUI(true); restartTTSSoon();
   });
   $('#voicePreview').onclick = previewVoice;
+  $('#setNat').innerHTML = NAT_VOICES.map(v => `<option value="${v[0]}" ${v[0] === settings.natVoice ? 'selected' : ''}>${v[1]}</option>`).join('');
+  $('#setNat').onchange = e => { settings.natVoice = e.target.value; saveSettings(); restartTTSSoon(); previewVoice(); };
+  $$('#engineSeg button').forEach(b => {
+    b.classList.toggle('active', b.dataset.e === (settings.ttsEngine || 'natural'));
+    b.onclick = () => { settings.ttsEngine = b.dataset.e; natDown.until = 0; saveSettings(); $$('#engineSeg button').forEach(x => x.classList.toggle('active', x === b)); $('#natRow').hidden = b.dataset.e === 'device'; restartTTSSoon(); };
+  });
+  $('#natRow').hidden = settings.ttsEngine === 'device';
+  $('#setTtsAuto').checked = settings.ttsAuto !== false;
+  $('#setLegacy').value = settings.legacyMode || 'convert';
+  $('#setLegacy').addEventListener('change', e => { settings.legacyMode = e.target.value; saveSettings(); S.textCache.clear(); if (S.tts && !S.ttsPaused) speakCurrent(); });
+  $('#setTtsAuto').addEventListener('change', e => { settings.ttsAuto = e.target.checked; saveSettings(); restartTTSSoon(); });
+  $('#ttsRateChip').onclick = cycleRate; $('#ttsSleepChip').onclick = cycleSleep;
   refreshVoiceUI(false);
   if ('speechSynthesis' in window) {
     speechSynthesis.onvoiceschanged = () => refreshVoiceUI(false);
@@ -1711,47 +1910,6 @@ $('#btnSearch').onclick = () => openPanel('search');
 $('#btnNotes').onclick = () => openPanel('notes');
 $('#btnBookmark').onclick = toggleBookmark;
 $('#btnTTS').onclick = toggleTTS;
-
-/* ---------- Listen audio: Bangla reader (listen.html) in a full-screen overlay ---------- */
-const listenUI = { ov: $('#listenOv'), fr: $('#listenFrame'), ready: false, busy: false, payload: null };
-const sendListen = () => { listenUI.fr.contentWindow.postMessage(listenUI.payload, '*'); listenUI.fr.focus(); };
-async function openListen() {
-  if (!S.pdf) { toast('Open a book first'); return; }
-  if (listenUI.busy || !listenUI.ov.hidden) return;
-  listenUI.busy = true; stopTTS(); stopAuto();
-  let cancelled = false;
-  loader.show('Preparing audio reader', { abort() { cancelled = true; } });
-  loader.step('Reading the text of every page…');
-  try {
-    const pages = [], key = S.key;
-    for (let i = 1; i <= S.n; i++) {
-      if (cancelled || !S.pdf || S.key !== key) throw new Error('cancelled');
-      pages.push((await pageText(i)).text);
-      if (i % 5 === 0 || i === S.n) loader.progress(i / S.n);
-    }
-    loader.hide();
-    listenUI.payload = { type: 'folio-book', title: S.title, key: S.key, pages, page: S.page, theme: settings.theme };
-    listenUI.ov.hidden = false;
-    if (!listenUI.fr.getAttribute('src')) listenUI.fr.src = 'listen.html';   // first use: the page announces 'listen-ready'
-    else if (listenUI.ready) sendListen();
-  } catch (e) {
-    loader.hide();
-    if (e.message !== 'cancelled') toast('Could not prepare the audio reader');
-  }
-  listenUI.busy = false;
-}
-function closeListen(page) {
-  try { listenUI.fr.contentWindow.postMessage({ type: 'listen-stop' }, '*'); } catch { }
-  listenUI.ov.hidden = true;
-  if (page && S.pdf && page !== S.page) goto(page);
-}
-window.addEventListener('message', e => {
-  const d = e.data;
-  if (!d || e.source !== listenUI.fr.contentWindow) return;
-  if (d.type === 'listen-ready') { listenUI.ready = true; if (!listenUI.ov.hidden && listenUI.payload) sendListen(); }
-  else if (d.type === 'listen-close') closeListen(d.page);
-});
-$('#btnListen').onclick = openListen;
 $('#ttsPlay').onclick = () => S.ttsPaused ? resumeTTS() : pauseTTS();
 $('#ttsPrev').onclick = () => ttsStep(-1);
 $('#ttsNext').onclick = () => ttsStep(1);
@@ -1829,12 +1987,12 @@ new ResizeObserver(debounce(() => {
 // keyboard
 document.addEventListener('keydown', e => {
   const t = e.target, typing = t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable;
-  if (!listenUI.ov.hidden) { if (e.key === 'Escape') closeListen(); return; }   // the Bangla reader owns the keyboard while open
   if (e.key === 'Tab') showChrome();
   if (e.key === 'Escape') {
     if (closeTopModal()) return;
     if (!$('#moreMenu').hidden) { $('#moreMenu').hidden = true; return; }
     if (typing) { t.blur(); return; }
+    if (typeof annEsc === 'function' && annEsc()) return;
     if (el.reader.classList.contains('panel-open')) { closePanel(); return; }
     if (el.reader.classList.contains('focus')) { toggleFocus(); return; }
     return;
@@ -1877,17 +2035,19 @@ document.addEventListener('keydown', e => {
         case 't': toggleSidebar(); break;
         case 'm': cycleMode(); break;
         case 'r': toggleTTS(); break;
-        case 'u': openListen(); break;
         case 'h': setHlMode(HL_MODES[(HL_MODES.indexOf(settings.hlMode) + 1) % 4], true); break;
         case 'l': settings.leather = !settings.leather; saveSettings(); applyPageLook(); $('#setLeather').checked = settings.leather; break;
         case 'a': toggleAuto(); break;
         case 'd': cycleTheme(); break;
         case 'z': toggleFocus(); break;
+        case 'o': typeof openOcr === 'function' && openOcr(); break;
+        case 'e': typeof togglePen === 'function' && togglePen(); break;
+        case 'u': typeof toggleRuler === 'function' && toggleRuler(); break;
       }
   }
 });
 
-window.addEventListener('beforeunload', () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); });
+window.addEventListener('beforeunload', () => { if ('speechSynthesis' in window) cancelSpeech(); });
 
 /* =========================================================
    Boot

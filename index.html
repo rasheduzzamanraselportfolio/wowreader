@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="neon">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Folio — PDF Book Reader</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bangla Reader — বাংলা PDF ও টেক্সট রিডার</title>
+  <meta name="description" content="Bangla Reader: PDF ও টেক্সট ফাইল পড়ুন, লেখা পেস্ট করে বাংলায় শুনুন। OCR, হাইলাইট, বুকমার্ক ও নোট সহ।">
+  <meta name="theme-color" content="#070913">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Serif+Bengali:wght@600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="neon.css">
 </head>
 <body>
 
@@ -61,38 +65,94 @@
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
   <symbol id="i-skip-back" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></symbol>
   <symbol id="i-skip-fwd" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></symbol>
+  <symbol id="i-highlighter" viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8h8"/><path d="M7 12h10"/><path d="M7 16h6"/></symbol>
+  <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-15.5-6.2L3 8"/><polyline points="3 3 3 8 8 8"/><path d="M3 12a9 9 0 0 0 15.5 6.2L21 16"/><polyline points="21 21 21 16 16 16"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
 </svg>
 
 <!-- ============ LANDING ============ -->
 <section id="landing" class="screen active">
   <div class="bg-orbs"><span></span><span></span><span></span></div>
+  <div class="hud-bg" aria-hidden="true">
+    <svg class="hud-circuit left" viewBox="0 0 260 520" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10 40h70l30 30h90"/><path d="M10 120h40l24 24v90l20 20h60"/><path d="M10 330h56l26-26h110"/><path d="M40 420h50l30 30h100"/><circle cx="110" cy="70" r="5"/><circle cx="200" cy="304" r="5"/><circle cx="74" cy="144" r="4"/><circle cx="220" cy="450" r="5"/><path d="M10 200h20M10 260h14M10 380h26" opacity=".6"/></svg>
+    <svg class="hud-circuit right" viewBox="0 0 260 520" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M250 70h-70l-30 30h-90"/><path d="M250 190h-44l-24 24v80l-20 20h-70"/><path d="M250 360h-56l-26 26h-90"/><path d="M220 450h-50l-30 30h-100"/><circle cx="60" cy="100" r="5"/><circle cx="78" cy="386" r="5"/><circle cx="182" cy="214" r="4"/><circle cx="40" cy="480" r="5"/></svg>
+  </div>
   <header class="land-top">
-    <div class="brand"><svg class="ic"><use href="#i-book"/></svg><span>Folio</span></div>
+    <a class="brand" href="/" aria-label="Bangla Reader">
+      <span class="logo" aria-hidden="true">অ</span>
+      <span class="brand-text"><b>Bangla Reader</b><small>বাংলা রিডার</small></span>
+    </a>
     <div class="land-actions">
-      <button class="icon-btn" id="landTheme" data-tip="Theme"><svg class="ic"><use href="#i-contrast"/></svg></button>
-      <button class="icon-btn" id="landSettings" data-tip="Settings"><svg class="ic"><use href="#i-settings"/></svg></button>
+      <button class="icon-btn" id="landTheme" data-tip="Theme" aria-label="Change theme"><svg class="ic"><use href="#i-contrast"/></svg></button>
+      <button class="icon-btn" id="landSettings" data-tip="Settings" aria-label="Settings"><svg class="ic"><use href="#i-settings"/></svg></button>
     </div>
   </header>
 
   <main class="land-main">
-    <h1>Read any PDF <em>like a real book.</em></h1>
-    <p class="sub">Paste a Google Drive link and Folio turns it into a page‑turning book — with bookmarks, notes, search, read‑aloud and a distraction‑free focus mode.</p>
+    <div class="eyebrow"><span>PDF</span><span>TXT</span><span>OCR</span><span>বাংলা অডিও</span></div>
+    <h1>বাংলা পড়ুন, <em>শুনুন।</em></h1>
+    <p class="sub">Open a PDF or text file — or just paste some Bangla — and read it like a real book, or sit back and listen with a natural voice. Scanned books work too, with built‑in Bengali OCR.</p>
 
-    <form id="linkForm" class="link-form" autocomplete="off">
-      <svg class="ic"><use href="#i-link"/></svg>
-      <input id="linkInput" type="text" placeholder="https://drive.google.com/file/d/…/view" spellcheck="false">
-      <button type="submit" class="btn primary">Open book <svg class="ic"><use href="#i-right"/></svg></button>
-    </form>
+    <div class="open-card">
+      <div class="seg hometabs" role="tablist" aria-label="How do you want to start?">
+        <button role="tab" class="active" data-home="file" aria-selected="true"><svg class="ic"><use href="#i-upload"/></svg><span>Open file</span></button>
+        <button role="tab" data-home="paste" aria-selected="false"><svg class="ic"><use href="#i-headphones"/></svg><span>Paste &amp; listen</span></button>
+        <button role="tab" data-home="link" aria-selected="false"><svg class="ic"><use href="#i-link"/></svg><span>From link</span></button>
+      </div>
 
-    <div class="or"><span>or</span></div>
+      <div class="home-panel active" data-panel="file" role="tabpanel">
+        <label id="dropZone" class="drop-zone">
+          <input type="file" id="fileInput" accept="application/pdf,.pdf,text/plain,.txt" hidden>
+          <span class="dz-icon"><svg class="ic"><use href="#i-upload"/></svg></span>
+          <span class="dz-text"><b>Choose a PDF or .txt file</b><small>or drag &amp; drop it anywhere on this page</small></span>
+        </label>
+      </div>
 
-    <label id="dropZone" class="drop-zone">
-      <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
-      <svg class="ic"><use href="#i-upload"/></svg>
-      <span><b>Choose a PDF</b> from your device or drop it here</span>
-    </label>
+      <div class="home-panel" data-panel="paste" role="tabpanel" hidden>
+        <div class="paste-box">
+          <textarea id="pasteInput" rows="7" spellcheck="false" placeholder="এখানে বাংলা লেখা পেস্ট করুন বা টাইপ করুন…" aria-label="Text to listen to"></textarea>
+          <div class="paste-bar">
+            <span class="muted" id="pasteCount">0 words</span>
+            <span class="spacer"></span>
+            <button type="button" class="link-btn" id="pasteSample">Try a sample</button>
+            <button type="button" class="link-btn" id="pasteClear">Clear</button>
+            <button type="button" class="btn primary" id="pasteGo" disabled><svg class="ic"><use href="#i-headphones"/></svg>Listen <kbd>Ctrl ↵</kbd></button>
+          </div>
+        </div>
+        <p class="hint small">Your text opens as a book — page‑turning, word highlighting, speed &amp; sleep timer all work. Nothing is uploaded.</p>
+      </div>
 
-    <p class="hint">The Drive file must be shared as <b>“Anyone with the link”</b>. For the most reliable loading, add a free Google API key in <a href="#" id="hintSettings">Settings</a>.</p>
+      <div class="home-panel" data-panel="link" role="tabpanel" hidden>
+        <form id="linkForm" class="link-form" autocomplete="off">
+          <svg class="ic"><use href="#i-link"/></svg>
+          <input id="linkInput" type="text" placeholder="https://drive.google.com/file/d/…/view" spellcheck="false" aria-label="Google Drive link">
+          <button type="submit" class="btn primary">Open <svg class="ic"><use href="#i-right"/></svg></button>
+        </form>
+        <p class="hint small">Drive files must be shared as <b>“Anyone with the link”</b>. A free Google API key in <a href="#" id="hintSettings">Settings</a> makes loading more reliable.</p>
+      </div>
+    </div>
+
+    <ul class="features">
+      <li><span class="fi"><svg class="ic"><use href="#i-headphones"/></svg></span><b>Natural Bangla voice</b><small>Neural voices with live word highlight</small></li>
+      <li><span class="fi"><svg class="ic"><use href="#i-scan"/></svg></span><b>Scanned books</b><small>Bengali OCR on your device</small></li>
+      <li><span class="fi"><svg class="ic"><use href="#i-file"/></svg></span><b>Old Bijoy fonts</b><small>Auto‑converted to Unicode</small></li>
+      <li><span class="fi"><svg class="ic"><use href="#i-bookmark"/></svg></span><b>Bookmarks &amp; notes</b><small>Search, highlight, resume</small></li>
+    </ul>
+
+    <section class="shelf" id="shelfWrap" hidden>
+      <div class="recent-head">
+        <div><h2>Cloud library</h2><small class="muted" id="shelfInfo"></small></div>
+        <div class="shelf-tools">
+          <button class="link-btn sync-btn" id="shelfSync" data-state="off" title="Copy a link that connects another device to this library"><i class="sync-dot"></i><svg class="ic"><use href="#i-sync"/></svg>Link a device</button>
+          <button class="link-btn" id="shelfRefresh">Refresh</button>
+        </div>
+      </div>
+      <div class="shelf-list" id="shelfList"></div>
+      <label class="check"><input type="checkbox" id="cloudSave"> Save a cloud copy of every file I open (synced to all my devices)</label>
+    </section>
 
     <section class="recent" id="recentWrap" hidden>
       <div class="recent-head">
@@ -101,11 +161,14 @@
       </div>
       <div class="recent-grid" id="recentGrid"></div>
     </section>
+
+    <p class="hint small foot">Files are opened, searched and text‑recognised (OCR) <b>on your device</b>. Files saved to your cloud library stay there until you delete them. If Google blocks a direct download, Bangla Reader can fall back to public relays — turn that off in <a href="#" id="hintSettings2">Settings</a>.</p>
   </main>
 </section>
 
 <!-- ============ READER ============ -->
 <section id="reader" class="screen">
+  <div class="ruler" id="ruler" aria-hidden="true"></div>
   <!-- Close book (top-left cross). Fades together with the toolbars. -->
   <button class="close-btn" id="btnClose" aria-label="Close book and return to library" title="Close book"><svg class="ic"><use href="#i-x"/></svg></button>
 
@@ -129,8 +192,9 @@
       <button class="icon-btn" id="btnJump" data-tip="Go to page / chapter (G)"><svg class="ic"><use href="#i-list"/></svg></button>
       <button class="icon-btn" id="btnBookmark" data-tip="Bookmark (B)"><svg class="ic"><use href="#i-bookmark"/></svg></button>
       <button class="icon-btn" id="btnNotes" data-tip="Notes (N)"><svg class="ic"><use href="#i-note"/></svg></button>
+      <button class="icon-btn" id="btnPen" data-tip="Highlighter (E)"><svg class="ic"><use href="#i-highlighter"/></svg></button>
       <span class="sep"></span>
-      <button class="listen-btn" id="btnListen" data-tip="Listen to this book in Bangla (U)" aria-label="Listen audio"><svg class="ic"><use href="#i-headphones"/></svg><span>Listen audio</span></button>
+      <button class="icon-btn" id="btnOCR" data-tip="Recognise text — OCR (O)"><svg class="ic"><use href="#i-scan"/></svg></button>
       <button class="icon-btn" id="btnTTS" data-tip="Read aloud (R)"><svg class="ic"><use href="#i-headphones"/></svg></button>
       <button class="icon-btn" id="btnAuto" data-tip="Auto page‑turn (A)"><svg class="ic"><use href="#i-timer"/></svg></button>
       <button class="icon-btn" id="btnTheme" data-tip="Theme (D)"><svg class="ic"><use href="#i-contrast"/></svg></button>
@@ -139,11 +203,29 @@
       <div class="menu-wrap">
         <button class="icon-btn" id="btnMore" data-tip="More"><svg class="ic"><use href="#i-more"/></svg></button>
         <div class="menu" id="moreMenu" hidden>
+          <button class="mobile-only" data-click="#btnTTS"><svg class="ic"><use href="#i-headphones"/></svg>Read aloud</button>
+          <button class="mobile-sm" data-click="#modeSeg [data-mode=spread]"><svg class="ic"><use href="#i-book"/></svg>View: Book</button>
+          <button class="mobile-sm" data-click="#modeSeg [data-mode=single]"><svg class="ic"><use href="#i-single"/></svg>View: Single page</button>
+          <button class="mobile-sm" data-click="#modeSeg [data-mode=scroll]"><svg class="ic"><use href="#i-scroll"/></svg>View: Scroll</button>
+          <button class="tablet-only" data-click="#btnTheme"><svg class="ic"><use href="#i-contrast"/></svg>Change theme</button>
+          <button class="tablet-only" data-click="#btnAuto"><svg class="ic"><use href="#i-timer"/></svg>Auto page‑turn</button>
+          <button class="mobile-only" data-click="#btnFocus"><svg class="ic"><use href="#i-eye"/></svg>Focus mode</button>
+          <button class="mobile-only" data-click="#btnFit"><svg class="ic"><use href="#i-fit"/></svg>Fit page to screen</button>
+          <button class="mobile-only" data-click="#btnFull"><svg class="ic"><use href="#i-fullscreen"/></svg>Fullscreen</button>
+          <hr class="tablet-only">
           <button class="mobile-only" data-act="jump"><svg class="ic"><use href="#i-list"/></svg>Go to page / chapter</button>
-          <button class="mobile-only" data-act="listen"><svg class="ic"><use href="#i-headphones"/></svg>Listen audio</button>
           <button class="mobile-only" data-act="notes"><svg class="ic"><use href="#i-note"/></svg>Notes</button>
+          <button class="mobile-only" data-act="ocr"><svg class="ic"><use href="#i-scan"/></svg>Recognise text (OCR)</button>
+          <button class="mobile-only" data-act="pen"><svg class="ic"><use href="#i-highlighter"/></svg>Highlighter</button>
           <hr class="mobile-only">
-          <button data-act="download"><svg class="ic"><use href="#i-download"/></svg>Download PDF</button>
+          <button data-act="ruler"><svg class="ic"><use href="#i-ruler"/></svg>Reading ruler (U)</button>
+          <button data-act="bntext"><svg class="ic"><use href="#i-note"/></svg>Reading text (Bangla) — check &amp; correct</button>
+          <button data-act="copytext"><svg class="ic"><use href="#i-copy"/></svg>Copy page text</button>
+          <button data-act="exportmd"><svg class="ic"><use href="#i-download"/></svg>Export highlights &amp; notes (.md)</button>
+          <button data-act="exporttxt"><svg class="ic"><use href="#i-download"/></svg>Export all text (.txt)</button>
+          <hr>
+          <button data-act="cloud"><svg class="ic"><use href="#i-upload"/></svg>Save to cloud shelf</button>
+          <button data-act="download"><svg class="ic"><use href="#i-download"/></svg>Download original (PDF / TXT)</button>
           <button data-act="print"><svg class="ic"><use href="#i-print"/></svg>Open original / Print</button>
           <button data-act="share"><svg class="ic"><use href="#i-share"/></svg>Copy share link</button>
           <hr>
@@ -161,10 +243,16 @@
           <button data-tab="panelThumbs" class="active">Pages</button>
           <button data-tab="panelToc">Contents</button>
           <button data-tab="panelMarks">Bookmarks</button>
+          <button data-tab="panelHls">Highlights</button>
         </div>
         <div class="tab-panel active" id="panelThumbs"><div class="thumbs" id="thumbs"></div></div>
         <div class="tab-panel" id="panelToc"><div id="toc" class="toc"></div></div>
         <div class="tab-panel" id="panelMarks"><div id="marks"></div></div>
+        <div class="tab-panel" id="panelHls">
+          <div class="hl-head"><span id="hlCount" class="muted"></span><button class="btn ghost sm" id="exportHls"><svg class="ic"><use href="#i-download"/></svg>Export .md</button></div>
+          <div class="hl-filter" id="hlFilter"><button data-f="all" class="active">All</button><button data-f="yellow" class="sw" data-c="yellow" aria-label="Yellow"></button><button data-f="green" class="sw" data-c="green" aria-label="Green"></button><button data-f="blue" class="sw" data-c="blue" aria-label="Blue"></button><button data-f="pink" class="sw" data-c="pink" aria-label="Pink"></button></div>
+          <div id="hlList"></div>
+        </div>
       </div>
     </aside>
 
@@ -186,10 +274,22 @@
         <button class="icon-btn" id="ttsPlay" data-tip="Pause / resume"><svg class="ic"><use href="#i-pause"/></svg></button>
         <button class="icon-btn" id="ttsNext" data-tip="Next sentence"><svg class="ic"><use href="#i-skip-fwd"/></svg></button>
         <button class="icon-btn" id="ttsStop" data-tip="Stop reading"><svg class="ic"><use href="#i-stop"/></svg></button>
+        <button class="chip" id="ttsRateChip" data-tip="Reading speed">1×</button>
+        <button class="chip" id="ttsSleepChip" data-tip="Sleep timer">Sleep</button>
         <span class="sep"></span>
         <div class="seg small" title="Reading highlight (H)"><button data-hl="off">Off</button><button data-hl="word">Word</button><button data-hl="sentence">Sentence</button><button data-hl="both">Both</button></div>
         <button class="icon-btn" id="ttsVoice" data-tip="Voice settings"><svg class="ic"><use href="#i-settings"/></svg></button>
       </div>
+
+      <!-- highlighter palette -->
+      <div class="pen-bar" id="penBar" hidden>
+        <button class="sw" data-c="yellow" aria-label="Yellow"></button><button class="sw" data-c="green" aria-label="Green"></button><button class="sw" data-c="blue" aria-label="Blue"></button><button class="sw" data-c="pink" aria-label="Pink"></button>
+        <span class="sep"></span>
+        <button class="btn ghost sm" id="penDone">Done</button>
+      </div>
+      <!-- OCR progress -->
+      <div class="cloud-chip" id="cloudChip" role="status" hidden></div>
+      <button class="ocr-chip" id="ocrChip" hidden aria-label="Text recognition in progress — open details"><span class="ocr-spin"></span><span id="ocrChipText">OCR…</span></button>
     </main>
 
     <aside class="panel" id="panel">
@@ -281,12 +381,35 @@
     <div class="modal-head"><h3>Settings</h3><button class="icon-btn sm" data-close><svg class="ic"><use href="#i-x"/></svg></button></div>
     <div class="modal-body">
       <div class="set-group">
+        <h5>Cloud library &amp; device sync (MongoDB)</h5>
+        <div class="set-row"><label for="setCloudSave"><b>Save a cloud copy of every file I open</b><small>Kept until you delete it, and available on all your devices</small></label><input type="checkbox" id="setCloudSave"></div>
+        <div class="set-col sync-box">
+          <label><b>Connect another device</b> <small>Open this link on your phone / laptop — files, reading position, bookmarks, notes and highlights then stay in sync</small></label>
+          <div class="sync-actions">
+            <button class="btn primary sm" id="setSyncCopy" type="button"><svg class="ic"><use href="#i-link"/></svg>Copy sync link</button>
+            <button class="btn ghost sm" id="setSyncNow" type="button"><svg class="ic"><use href="#i-sync"/></svg>Sync now</button>
+            <span class="muted" id="syncStatus"></span>
+          </div>
+          <small class="muted">Anyone who has this link or code can open your library — share it only with yourself.</small>
+          <label for="setLib"><b>Library code</b> <small>Or paste the same code on another device by hand</small></label>
+          <input id="setLib" class="text-input" type="text" spellcheck="false" autocomplete="off">
+          <label for="setCloudKey"><b>Access key</b> <small>(only if the server requires one)</small></label>
+          <input id="setCloudKey" class="text-input" type="password" autocomplete="off">
+        </div>
+      </div>
+      <div class="set-group">
         <h5>Google Drive</h5>
         <div class="set-col">
           <label for="setApiKey"><b>Google API key</b> <small>(optional, recommended)</small></label>
           <input id="setApiKey" class="text-input" type="password" placeholder="AIza…" spellcheck="false">
-          <small class="muted">Lets Folio download public Drive files directly from Google. Create one at <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console → Credentials</a> and enable the <b>Google Drive API</b>. Stored only in this browser.</small>
+          <small class="muted">Lets Bangla Reader download public Drive files directly from Google. Create one at <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console → Credentials</a> and enable the <b>Google Drive API</b>. Stored only in this browser.</small>
         </div>
+        <div class="set-row"><label><b>Allow public relays as a fallback</b><small>If Google blocks a direct download, the file is fetched through third‑party relay servers, which can see its contents. Turn off for private documents</small></label><label class="switch"><input type="checkbox" id="setRelays"><span></span></label></div>
+      </div>
+      <div class="set-group">
+        <h5>Theme</h5>
+        <div class="set-row"><label><b>Colour theme</b><small>Neon = futuristic AI look · Dark = the classic calm dark · Light · Sepia (also the theme button or <kbd>D</kbd>)</small></label>
+          <div class="seg small" id="themeSeg"><button data-theme="neon">Neon</button><button data-theme="dark">Dark</button><button data-theme="light">Light</button><button data-theme="sepia">Sepia</button></div></div>
       </div>
       <div class="set-group">
         <h5>Toolbars</h5>
@@ -317,6 +440,11 @@
         <div class="set-row"><label><b>Language</b></label><select id="setLang" class="text-input select"></select></div>
         <div class="set-row"><label><b>Voice</b><small id="voiceCount"></small></label>
           <div class="voice-pick"><select id="setVoice" class="text-input select"></select><button class="btn ghost sm" id="voicePreview" type="button">Preview</button></div></div>
+        <div class="set-row"><label><b>Voice engine</b><small>Natural = human-like neural voice (needs internet). Device = voices installed on this device.</small></label>
+          <div class="seg small" id="engineSeg"><button data-e="natural">Natural</button><button data-e="device">Device</button></div></div>
+        <div class="set-row" id="natRow"><label for="setNat"><b>Natural voice</b><small>Used for Bangla text; English text uses a matching English voice</small></label><select id="setNat" class="text-input select"></select></div>
+        <div class="set-row"><label for="setTtsAuto"><b>Pick voice by language</b><small>Bangla text is read with a Bangla voice automatically</small></label><input type="checkbox" id="setTtsAuto"></div>
+        <div class="set-row"><label for="setLegacy"><b>Old Bangla fonts (Bijoy / SutonnyMJ)</b><small>Many Bangla PDFs hide their text in an old font encoding that sounds like English symbols. “Convert” fixes it instantly; “OCR” reads the page image instead (slower, safer)</small></label><select id="setLegacy" class="text-input select"><option value="convert">Convert to Unicode</option><option value="ocr">Use OCR</option></select></div>
         <div class="set-row"><label><b>Speaking rate</b><small id="rateVal">1.0×</small></label><input type="range" id="setRate" min="0.6" max="1.8" step="0.1"></div>
         <div class="set-row"><label><b>Voice pitch</b><small id="pitchVal">1.0</small></label><input type="range" id="setPitch" min="0.5" max="1.5" step="0.1"></div>
         <div class="set-row"><label><b>Reading highlight</b><small>Follows the voice on the page</small></label>
@@ -333,8 +461,52 @@
       </div>
       <div class="set-group">
         <h5>Data</h5>
+        <div class="set-row"><label><b>Back up my data</b><small>Notes, bookmarks, highlights and reading positions (.json). Recognised text is rebuilt on demand</small></label><div style="display:flex;gap:8px"><button class="btn ghost sm" id="exportData"><svg class="ic"><use href="#i-download"/></svg>Export</button><button class="btn ghost sm" id="importData"><svg class="ic"><use href="#i-upload"/></svg>Import</button><input type="file" id="importFile" accept="application/json,.json" hidden></div></div>
         <div class="set-row"><label><b>Clear saved data</b><small>Recent books, positions, bookmarks and notes</small></label><button class="btn ghost sm danger" id="clearAll"><svg class="ic"><use href="#i-trash"/></svg>Clear</button></div>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ OCR ============ -->
+<div class="overlay modal-ov" id="ocrModal" hidden>
+  <div class="modal narrow">
+    <div class="modal-head"><h3>Text recognition (OCR)</h3><button class="icon-btn sm" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="modal-body">
+      <p class="muted" id="ocrStatus" aria-live="polite"></p>
+      <div class="progress" id="ocrProgress"><div id="ocrBar"></div></div>
+      <div class="set-row"><label for="ocrLang"><b>Book language</b><small>Language data downloads once</small></label><select id="ocrLang" class="text-input select"></select></div>
+      <div class="set-row"><label><b>Recognise scanned pages as I read</b><small>Also reads a few pages ahead</small></label><label class="switch"><input type="checkbox" id="ocrAuto"><span></span></label></div>
+      <div class="set-row"><label><b>Redo pages that already have text</b><small>Replaces the PDF’s own text layer with fresh OCR</small></label><label class="switch"><input type="checkbox" id="ocrForce"><span></span></label></div>
+      <div class="ocr-actions">
+        <button class="btn ghost sm" id="ocrPage">This page</button>
+        <button class="btn primary sm" id="ocrAll">Whole book</button>
+        <button class="btn ghost sm" id="ocrStop" disabled>Stop</button>
+      </div>
+      <div class="ocr-actions">
+        <button class="btn ghost sm" id="ocrExport"><svg class="ic"><use href="#i-download"/></svg>Export all text</button>
+        <button class="btn ghost sm danger" id="ocrClear"><svg class="ic"><use href="#i-trash"/></svg>Remove OCR text</button>
+      </div>
+      <p class="set-note">Recognition runs in your browser — pages are never uploaded. The first run downloads the OCR engine (~10–20&nbsp;MB) and the language data, then results are saved on this device so the book opens ready next time. Accuracy is best on clean, upright scans; mixed‑language books can use “English + Bengali”.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ============ READING TEXT ============ -->
+<div class="overlay modal-ov" id="textModal" hidden>
+  <div class="modal">
+    <div class="modal-head"><h3>Reading text</h3><button class="icon-btn sm" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="modal-body">
+      <div class="set-row" style="border:0"><label><b id="textPage"></b><small id="textKind"></small></label>
+        <span><button class="btn ghost sm" id="textPrev">‹ Prev</button> <button class="btn ghost sm" id="textNext">Next ›</button></span></div>
+      <textarea id="textArea" class="text-input" rows="12" spellcheck="false" style="width:100%;font-family:'Noto Sans Bengali',Inter,system-ui,sans-serif;font-size:16px;line-height:1.7"></textarea>
+      <p class="set-note" id="textStatus"></p>
+      <div class="ocr-actions">
+        <button class="btn primary sm" id="textListen">Listen</button>
+        <button class="btn ghost sm" id="textSave">Save my correction</button>
+        <button class="btn ghost sm" id="textOcr">Re-read this page with OCR</button>
+      </div>
+      <p class="set-note">This is exactly the text the Bangla voice reads. If a word is wrong, fix it here and save: the corrected page is stored on your cloud shelf and spoken from then on.</p>
     </div>
   </div>
 </div>
@@ -356,11 +528,13 @@
       <div><kbd>N</kbd><span>Notes</span></div>
       <div><kbd>T</kbd><span>Pages & contents sidebar</span></div>
       <div><kbd>R</kbd><span>Read aloud</span></div>
-      <div><kbd>U</kbd><span>Listen audio (Bangla reader with sentence selection)</span></div>
       <div><kbd>H</kbd><span>Cycle reading highlight (off / word / sentence / both)</span></div>
       <div><kbd>L</kbd><span>Toggle leather borders</span></div>
       <div><kbd>A</kbd><span>Auto page‑turn</span></div>
       <div><kbd>D</kbd><span>Cycle theme</span></div>
+      <div><kbd>O</kbd><span>Recognise text (OCR) for scanned pages</span></div>
+      <div><kbd>E</kbd><span>Highlighter — drag across text</span></div>
+      <div><kbd>U</kbd><span>Reading ruler</span></div>
       <div><kbd>Z</kbd><span>Focus mode (toolbars hide fast, side panels close)</span></div>
       <div><kbd>Tab</kbd> <kbd>Double‑click</kbd><span>Show toolbars</span></div>
       <div><kbd>F</kbd><span>Fullscreen</span></div>
@@ -379,14 +553,16 @@
   </div>
 </div>
 
-<!-- ============ LISTEN AUDIO (Bangla reader) ============ -->
-<div class="listen-ov" id="listenOv" hidden>
-  <iframe id="listenFrame" title="Listen audio" allow="autoplay; clipboard-write"></iframe>
-</div>
-
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script src="app.js"></script>
+<script src="bangla.js"></script>
+<script src="textdoc.js"></script>
+<script src="ocr.js"></script>
+<script src="tools.js"></script>
+<script src="home.js"></script>
+<script src="cloud.js"></script>
+<script src="sync.js"></script>
 </body>
 </html>
